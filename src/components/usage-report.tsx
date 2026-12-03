@@ -1,7 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
 import {
-  Users,
   Clock,
   Monitor,
   ClipboardList,
@@ -95,29 +94,6 @@ export default function UsageReport<S extends UsageSession, R>({
       <div className="report-metrics">
         <section>
           <span>
-            <Users size={17} />
-            Pengunjung unik
-          </span>
-          <strong>
-            {report.visitors}
-            <small> orang</small>
-          </strong>
-          <p>Dari {report.visits} kunjungan sesuai filter.</p>
-        </section>
-        <section>
-          <span>
-            <Clock size={17} />
-            Rata-rata kunjungan
-          </span>
-          <strong>
-            {report.averageMinutes === null
-              ? "—"
-              : usageDuration(report.averageMinutes)}
-          </strong>
-          <p>{report.completedCount} sesi selesai dengan waktu lengkap.</p>
-        </section>
-        <section>
-          <span>
             <Monitor size={17} />
             Jam penggunaan PC
           </span>
@@ -127,7 +103,6 @@ export default function UsageReport<S extends UsageSession, R>({
             })}
             <small> jam</small>
           </strong>
-          <p>Durasi aktual sesi PC; kunjungan tanpa PC tidak dihitung.</p>
         </section>
         <section className={report.review.length ? "report-attention" : ""}>
           <span>
@@ -138,11 +113,6 @@ export default function UsageReport<S extends UsageSession, R>({
             {report.review.length}
             <small> sesi</small>
           </strong>
-          <p>
-            {report.review.length
-              ? "Belum keluar dari hari sebelumnya atau waktu tidak lengkap."
-              : "Tidak ada catatan waktu yang perlu ditinjau."}
-          </p>
           {report.review.length > 0 && (
             <button className="text-link" onClick={inspect}>
               Periksa sesi <ArrowDown size={13} />
@@ -154,12 +124,6 @@ export default function UsageReport<S extends UsageSession, R>({
         <div className="panel-heading">
           <div>
             <h2>Durasi kunjungan tercatat</h2>
-            <p>
-              {report.bucketDays > 1
-                ? `Dikelompokkan per ${report.bucketDays} hari`
-                : "Per hari"}{" "}
-              · satuan jam · waktu Asia/Jakarta
-            </p>
           </div>
         </div>
         {report.completedCount > 0 && report.minutes > 0 ? (
@@ -306,7 +270,6 @@ export default function UsageReport<S extends UsageSession, R>({
             <thead>
               <tr>
                 <th>Komputer</th>
-                <th>Pengunjung unik</th>
                 <th>Kunjungan</th>
                 <th>Durasi selesai</th>
                 <th>Perlu ditinjau</th>
@@ -319,7 +282,6 @@ export default function UsageReport<S extends UsageSession, R>({
                   <td>
                     <strong>{p.code}</strong>
                   </td>
-                  <td>{p.visitors}</td>
                   <td>{p.visits}</td>
                   <td>{usageDuration(p.minutes)}</td>
                   <td>{p.review || "—"}</td>

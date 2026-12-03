@@ -38,7 +38,7 @@ export default function LabScanner() {
       stop();
       router.push(u.pathname + u.search);
     } catch {
-      setError("Gunakan QR presensi laboratorium dari LabTrack ini.");
+      setError("Gunakan QR presensi laboratorium dari portal Universitas Kristen Petra.");
     }
   }
   async function start() {

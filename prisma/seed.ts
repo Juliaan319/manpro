@@ -84,64 +84,6 @@ async function main() {
       update: {},
     });
   await ensureAIInventory(db);
-  for (let i = 0; i < 14; i++) {
-    const start = new Date();
-    start.setUTCDate(start.getUTCDate() - i - 1);
-    start.setUTCHours(2 + (i % 4), 0, 0, 0);
-    const end = new Date(+start + (60 + i * 7) * 60000);
-    const pc = i % 2 ? "vr-pc-01" : "ai-pc-01";
-    const laboratoryId = i % 2 ? "lab-vr" : "lab-ai";
-    const r = await db.pCBorrowRequest.upsert({
-      where: { id: "seed-request-" + i },
-      create: {
-        id: "seed-request-" + i,
-        userId: "demo-student",
-        laboratoryId,
-        pcId: pc,
-        startAt: start,
-        endAt: end,
-        purpose:
-          "Data demo: praktikum " +
-          (i % 2 ? "realitas virtual" : "pembelajaran mesin"),
-        status: "COMPLETED",
-        reviewerId: "demo-admin",
-        reviewedAt: start,
-      },
-      update: {},
-    });
-    await db.attendanceSession.upsert({
-      where: { id: "seed-attendance-" + i },
-      create: {
-        id: "seed-attendance-" + i,
-        userId: "demo-student",
-        laboratoryId,
-        pcId: pc,
-        reservationId: r.id,
-        purpose: r.purpose,
-        checkIn: start,
-        checkOut: end,
-        durationMinutes: 60 + i * 7,
-        status: "COMPLETED",
-      },
-      update: {},
-    });
-  }
-  const start = new Date(Date.now() + 86400000);
-  start.setUTCMinutes(0, 0, 0);
-  await db.pCBorrowRequest.upsert({
-    where: { id: "seed-pending" },
-    create: {
-      id: "seed-pending",
-      userId: "demo-student",
-      laboratoryId: "lab-ai",
-      pcId: "ai-pc-02",
-      startAt: start,
-      endAt: new Date(+start + 7200000),
-      purpose: "Data demo: eksperimen model klasifikasi gambar",
-      status: "PENDING",
-    },
-    update: {},
-  });
-  console.log("Seed selesai: 3 pengguna, 2 laboratorium, 12 PC, riwayat demo.");
+  console.log("Seed selesai: 3 pengguna, 2 laboratorium, 10 PC.");
 }
 main().finally(() => db.$disconnect());

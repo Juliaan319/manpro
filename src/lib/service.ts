@@ -10,11 +10,138 @@ export const requestSchema = z.object({
   endAt: z.coerce.date(),
   purpose: z.string().min(5).max(1000),
 });
-export async function reserve(user: Actor, input: unknown) {
+function slotDay(start: Date) {
+  return new Date(+start + 7 * 3600000).toISOString().slice(0, 10);
+}
+
+export async function lockBookingSchedule(tx: Prisma.TransactionClient) {
+  await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(731821)`;
+}
+
+export async function saveBookingSchedule(user: Actor, input: unknown) {
+  assertRole(user.role, ["LAB_ADMIN"]);
+  const daySchema = z.iso.date();
+  const data = z
+    .discriminatedUnion("mode", [
+      z.object({ mode: z.literal("generate"), from: daySchema, to: daySchema }),
+      z.object({
+        mode: z.literal("block"),
+        from: daySchema,
+        to: daySchema,
+        pcIds: z.array(z.string().min(1)).min(1).max(50),
+        hours: z.array(z.number().int().min(8).max(15)).min(1).max(8),
+        blocked: z.boolean(),
+      }),
+    ])
+    .parse(input);
+  return db.$transaction(async (tx) => {
+    await lockBookingSchedule(tx);
+    if (data.mode === "generate") {
+      const first = Date.parse(data.from),
+        last = Date.parse(data.to);
+      const count = (last - first) / 86400000 + 1;
+      if (data.from < slotDay(new Date()) || count < 1 || count > 90)
+        throw new Error("Pilih rentang mulai hari ini, maksimal 90 hari.");
+      return tx.bookingDay.createMany({
+        data: Array.from({ length: count }, (_, i) => ({
+          day: new Date(first + i * 86400000).toISOString().slice(0, 10),
+        })),
+        skipDuplicates: true,
+      });
+    }
+    const count = (Date.parse(data.to) - Date.parse(data.from)) / 86400000 + 1;
+    if (data.from < slotDay(new Date()) || count < 1 || count > 90)
+      throw new Error("Pilih rentang mulai hari ini, maksimal 90 hari.");
+    const days = await tx.bookingDay.findMany({
+      where: { day: { gte: data.from, lte: data.to } },
+    });
+    if (days.length !== count)
+      throw new Error(
+        "Buat jadwal untuk seluruh tanggal dalam rentang ini terlebih dahulu.",
+      );
+    const pcIds = [...new Set(data.pcIds)];
+    const pcs = await tx.pC.findMany({
+      where: { id: { in: pcIds }, laboratory: { code: { not: "VR" } } },
+      select: { id: true },
+    });
+    if (pcs.length !== pcIds.length) throw new Error("Pilihan PC tidak valid.");
+    const mask = data.hours.reduce((value, h) => value | (1 << (h - 8)), 0);
+    const overrides = await tx.bookingPCDay.findMany({
+      where: { day: { gte: data.from, lte: data.to }, pcId: { in: pcIds } },
+    });
+    const bySlot = new Map(
+      overrides.map((row) => [row.day + "/" + row.pcId, row.blockedMask]),
+    );
+    const rows = days.flatMap((day) =>
+      pcIds.map((pcId) => {
+        const before = bySlot.get(day.day + "/" + pcId) ?? day.blockedMask;
+        return {
+          day: day.day,
+          pcId,
+          blockedMask: data.blocked ? before | mask : before & ~mask,
+        };
+      }),
+    );
+    await tx.bookingPCDay.deleteMany({
+      where: { day: { gte: data.from, lte: data.to }, pcId: { in: pcIds } },
+    });
+    return tx.bookingPCDay.createMany({ data: rows });
+  });
+}
+
+export async function reserve(
+  user: Actor,
+  input: unknown,
+  enforceSchedule = true,
+) {
   assertRole(user.role, ["USER", "LAB_ADMIN"]);
   const data = requestSchema.parse(input);
   interval(data.startAt, data.endAt);
+  if (user.role === "USER") await reconcileNoShows(user.id);
   return db.$transaction(async (tx) => {
+    await lockBookingSchedule(tx);
+    if (user.role === "USER") {
+      const penalty = await tx.bookingPenalty.findFirst({
+        where: {
+          userId: user.id,
+          releasedAt: null,
+          endsAt: { gt: new Date() },
+        },
+        orderBy: { endsAt: "desc" },
+      });
+      if (penalty)
+        throw new Error(
+          "Peminjaman PC dibatasi sampai " +
+            penalty.endsAt.toLocaleString("id-ID", {
+              timeZone: "Asia/Jakarta",
+            }) +
+            " WIB.",
+        );
+    }
+    if (enforceSchedule) {
+      const start = new Date(+data.startAt + 7 * 3600000);
+      const hour = start.getUTCHours();
+      if (
+        hour < 8 ||
+        hour > 15 ||
+        +data.startAt % 3600000 !== 0 ||
+        +data.endAt - +data.startAt !== 3600000
+      )
+        throw new Error("Pilih satu slot antara 08.00 dan 16.00 WIB.");
+      const day = await tx.bookingDay.findUnique({
+        where: { day: slotDay(data.startAt) },
+      });
+      const override =
+        day &&
+        (await tx.bookingPCDay.findUnique({
+          where: { day_pcId: { day: day.day, pcId: data.pcId } },
+        }));
+      if (
+        !day ||
+        (override?.blockedMask ?? day.blockedMask) & (1 << (hour - 8))
+      )
+        throw new Error("Jadwal belum dibuka atau diblokir.");
+    }
     await tx.$queryRaw`SELECT id FROM "PC" WHERE id=${data.pcId} FOR UPDATE`;
     const pc = await tx.pC.findUniqueOrThrow({
       where: { id: data.pcId },
@@ -50,7 +177,14 @@ export async function reserve(user: Actor, input: unknown) {
     )
       throw new Error("PC sudah dipesan untuk remote pada jadwal tersebut.");
     return tx.pCBorrowRequest.create({
-      data: { ...data, userId: user.id, laboratoryId: pc.laboratoryId },
+      data: {
+        ...data,
+        userId: user.id,
+        laboratoryId: pc.laboratoryId,
+        ...(enforceSchedule
+          ? { status: "APPROVED", reviewedAt: new Date() }
+          : {}),
+      },
     });
   });
 }
@@ -64,6 +198,7 @@ export async function review(
   if (!approve && (!reason || reason.trim().length < 5))
     throw new Error("Alasan penolakan minimal 5 karakter.");
   return db.$transaction(async (tx) => {
+    await lockBookingSchedule(tx);
     const initial = await tx.pCBorrowRequest.findUniqueOrThrow({
       where: { id },
     });
@@ -77,6 +212,29 @@ export async function review(
     if (request.status !== "PENDING")
       throw new Error("Pengajuan sudah diproses.");
     if (approve) {
+      const days = await tx.bookingDay.findMany({
+        where: {
+          day: { gte: slotDay(request.startAt), lte: slotDay(request.endAt) },
+        },
+      });
+      for (const day of days) {
+        const override = await tx.bookingPCDay.findUnique({
+          where: { day_pcId: { day: day.day, pcId: request.pcId } },
+        });
+        const blockedMask = override?.blockedMask ?? day.blockedMask;
+
+        for (let hour = 8; hour < 16; hour++) {
+          const start = Date.parse(
+            day.day + "T" + String(hour).padStart(2, "0") + ":00:00+07:00",
+          );
+          if (
+            blockedMask & (1 << (hour - 8)) &&
+            +request.startAt < start + 3600000 &&
+            +request.endAt > start
+          )
+            throw new Error("Jam pengajuan sedang diblokir.");
+        }
+      }
       if (request.pc.laboratory.code === "VR")
         throw new Error(
           "PC Laboratorium VR tidak tersedia untuk peminjaman PC.",
@@ -131,9 +289,14 @@ export async function review(
     return result;
   });
 }
-export async function cancel(user: Actor, id: string) {
+export async function cancel(user: Actor, id: string, reason?: string) {
   assertRole(user.role, ["USER", "LAB_ADMIN"]);
+  const admin = user.role === "LAB_ADMIN";
+  const cancellationReason = admin
+    ? z.string().trim().min(5).max(1000).parse(reason)
+    : undefined;
   return db.$transaction(async (tx) => {
+    await lockBookingSchedule(tx);
     const initial = await tx.pCBorrowRequest.findUniqueOrThrow({
       where: { id },
     });
@@ -141,14 +304,26 @@ export async function cancel(user: Actor, id: string) {
     const result = await tx.pCBorrowRequest.updateMany({
       where: {
         id,
-        userId: user.id,
+        ...(admin
+          ? { endAt: { gt: new Date() } }
+          : { userId: user.id, startAt: { gt: new Date() } }),
         status: { in: ["PENDING", "APPROVED"] },
-        startAt: { gt: new Date() },
         attendance: { is: null },
       },
       data: { status: "CANCELLED" },
     });
-    if (!result.count) throw new Error("Pengajuan ini tidak dapat dibatalkan.");
+    if (!result.count)
+      throw new Error(
+        "Reservasi ini tidak dapat dibatalkan. Periksa status, waktu, atau presensinya.",
+      );
+    await tx.auditLog.create({
+      data: {
+        actorId: user.id,
+        action: "CANCEL_BOOKING",
+        entityId: id,
+        reason: cancellationReason,
+      },
+    });
   });
 }
 export async function checkin(
@@ -171,11 +346,17 @@ export async function checkin(
       targetUserId: z.string().optional(),
     })
     .parse(input);
+  if (
+    user.role === "LAB_ADMIN" &&
+    (!data.targetUserId || !data.reservationId || data.qr)
+  )
+    throw new Error("Pilih pemesan PC yang jadwalnya berlaku hari ini.");
   if (data.targetUserId) assertRole(user.role, ["LAB_ADMIN"]);
   if (user.role === "USER" && !data.qr)
     throw new Error("Mahasiswa wajib memindai QR laboratorium untuk presensi.");
   const userId = data.targetUserId || user.id;
   return db.$transaction(async (tx) => {
+    await lockBookingSchedule(tx);
     await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId} FOR UPDATE`;
     const now = new Date();
     const day = attendanceDay(now);
@@ -274,6 +455,7 @@ export async function checkin(
         r.userId !== userId ||
         r.status !== "APPROVED" ||
         r.laboratoryId !== lab.id ||
+        (user.role === "LAB_ADMIN" && slotDay(r.startAt) !== day.key) ||
         r.startAt > now ||
         r.endAt <= now
       )
@@ -351,12 +533,26 @@ export async function checkout(
     await tx.$queryRaw`SELECT id FROM "AttendanceSession" WHERE id=${id} FOR UPDATE`;
     const s = await tx.attendanceSession.findUniqueOrThrow({ where: { id } });
     if (s.status !== "ACTIVE") throw new Error("Sesi sudah ditutup.");
+    const now = new Date();
+    const reservation = s.reservationId
+      ? await tx.pCBorrowRequest.findUnique({ where: { id: s.reservationId } })
+      : null;
+    if (
+      !correctionReason &&
+      (!reservation ||
+        reservation.userId !== s.userId ||
+        reservation.status !== "APPROVED" ||
+        slotDay(reservation.startAt) !== slotDay(now) ||
+        slotDay(s.checkIn) !== slotDay(now))
+    )
+      throw new Error(
+        "Bantuan keluar hanya untuk pemesan PC hari ini dengan presensi aktif.",
+      );
     if (correctionReason) {
       assertRole(user.role, ["LAB_ADMIN"]);
       if (correctionReason.trim().length < 10)
         throw new Error("Alasan koreksi minimal 10 karakter.");
-    } else if (s.userId !== user.id) throw new Error("Tidak memiliki izin.");
-    const now = new Date();
+    }
     const result = await tx.attendanceSession.update({
       where: { id },
       data: correctionReason
@@ -377,15 +573,16 @@ export async function checkout(
         where: { id: s.reservationId },
         data: { status: "COMPLETED" },
       });
-    if (correctionReason)
-      await tx.auditLog.create({
-        data: {
-          actorId: user.id,
-          action: "CORRECT_ATTENDANCE_UNKNOWN_END",
-          entityId: id,
-          reason: correctionReason,
-        },
-      });
+    await tx.auditLog.create({
+      data: {
+        actorId: user.id,
+        action: correctionReason
+          ? "CORRECT_ATTENDANCE_UNKNOWN_END"
+          : "ASSIST_CHECKOUT",
+        entityId: id,
+        reason: correctionReason,
+      },
+    });
     return result;
   });
 }
@@ -433,4 +630,97 @@ export function reportWhere(
       lte: to ? new Date(to + "T23:59:59.999+07:00") : undefined,
     },
   };
+}
+
+const penaltyPeriod = 7 * 86400000;
+
+export async function reconcileNoShows(userId?: string) {
+  await db.$transaction(
+    async (tx) => {
+      await lockBookingSchedule(tx);
+      const now = new Date();
+      const missed = await tx.pCBorrowRequest.findMany({
+        where: {
+          userId,
+          user: { role: "USER" },
+          status: "APPROVED",
+          attendance: { is: null },
+          endAt: { lte: now, gt: new Date(+now - penaltyPeriod) },
+        },
+        select: {
+          id: true,
+          userId: true,
+          laboratoryId: true,
+          startAt: true,
+          endAt: true,
+        },
+      });
+      for (const booking of missed) {
+        const evidence = await tx.attendanceSession.findFirst({
+          where: {
+            userId: booking.userId,
+            laboratoryId: booking.laboratoryId,
+            OR: [
+              { checkIn: { gte: booking.startAt, lt: booking.endAt } },
+              {
+                checkIn: { lt: booking.startAt },
+                checkOut: { gt: booking.startAt },
+              },
+            ],
+          },
+          select: { id: true },
+        });
+        await tx.pCBorrowRequest.update({
+          where: { id: booking.id },
+          data: { status: evidence ? "COMPLETED" : "EXPIRED" },
+        });
+        if (!evidence)
+          await tx.bookingPenalty.create({
+            data: {
+              reservationId: booking.id,
+              userId: booking.userId,
+              endsAt: new Date(+booking.endAt + penaltyPeriod),
+            },
+          });
+      }
+      await tx.pCBorrowRequest.updateMany({
+        where: {
+          userId,
+          attendance: { is: null },
+          endAt: { lte: now },
+          status: { in: ["PENDING", "APPROVED"] },
+        },
+        data: { status: "EXPIRED" },
+      });
+    },
+    { timeout: 15000 },
+  );
+}
+
+export async function releaseBookingPenalty(user: Actor, input: unknown) {
+  assertRole(user.role, ["LAB_ADMIN"]);
+  const { userId, reason } = z
+    .object({
+      userId: z.string().min(1),
+      reason: z.string().trim().min(5).max(1000),
+    })
+    .parse(input);
+  await reconcileNoShows(userId);
+  return db.$transaction(async (tx) => {
+    await lockBookingSchedule(tx);
+    const now = new Date();
+    const result = await tx.bookingPenalty.updateMany({
+      where: { userId, releasedAt: null, endsAt: { gt: now } },
+      data: { releasedAt: now },
+    });
+    if (!result.count) throw new Error("Tidak ada pembatasan aktif.");
+    await tx.auditLog.create({
+      data: {
+        actorId: user.id,
+        action: "RELEASE_BOOKING_PENALTY",
+        entityId: userId,
+        reason,
+      },
+    });
+  });
 }

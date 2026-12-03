@@ -19,7 +19,14 @@ export default function Display({
   }, [lab.id]);
   return (
     <main className="loading">
-      <h1>LabTrack · {lab.code}</h1>
+      <Image
+        src="/images/ukp.png"
+        width={32}
+        height={32}
+        alt=""
+        className="ukp-logo"
+      />
+      <h1>Universitas Kristen Petra · {lab.code}</h1>
       <h2>QR presensi laboratorium · siap cetak</h2>
       {image && (
         <Image

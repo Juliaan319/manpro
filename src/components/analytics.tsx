@@ -84,8 +84,7 @@ export default function Analytics({
         +new Date(s.checkIn) >= now - (offset + 7) * 86400000 &&
         +new Date(s.checkIn) < now - offset * 86400000,
     );
-  const current = period(0),
-    previous = period(7);
+  const current = period(0);
   return (
     <>
       <div className="dashboard-grid">
@@ -145,15 +144,11 @@ export default function Analytics({
       </div>
       <div className="mini-stats">
         <div>
-          <small>Kunjungan · 7 hari ini</small>
+          <small>Kunjungan</small>
           <strong>{current.length}</strong>
         </div>
         <div>
-          <small>Kunjungan · 7 hari sebelumnya</small>
-          <strong>{previous.length}</strong>
-        </div>
-        <div>
-          <small>Durasi · 7 hari ini</small>
+          <small>Durasi pemakaian</small>
           <strong>
             {current.reduce((a, s) => a + (s.durationMinutes || 0), 0)} menit
           </strong>

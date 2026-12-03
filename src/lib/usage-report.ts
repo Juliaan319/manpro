@@ -1,6 +1,7 @@
 export type UsageSession = {
   id: string;
   userId: string;
+  user?: { userType: string };
   pcId: string | null;
   checkIn: string;
   checkOut: string | null;

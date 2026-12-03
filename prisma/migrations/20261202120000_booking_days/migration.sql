@@ -1,0 +1,1 @@
+CREATE TABLE "BookingDay" ("day" TEXT PRIMARY KEY, "blockedMask" INTEGER NOT NULL DEFAULT 0 CHECK ("blockedMask" BETWEEN 0 AND 255));

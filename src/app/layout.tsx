@@ -2,7 +2,8 @@ import "./globals.css";
 import "./portal.css";
 import { Toaster } from "sonner";
 export const metadata = {
-  title: "LabTrack | Universitas Kristen Petra",
+  title: "Universitas Kristen Petra",
+  icons: { icon: "/images/ukp.png" },
   description: "Sistem presensi dan pemantauan laboratorium AI dan VR",
 };
 export default function RootLayout({

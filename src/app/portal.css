@@ -1414,3 +1414,217 @@ body {
 .operations-layout .table-wrap td .report-row-warning {
   color: #8a601f;
 }
+.ukp-logo {
+  flex: none;
+  object-fit: contain;
+}
+.operations-layout .sidebar .brand {
+  gap: 8px;
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.auth-story .brand,
+.public-brand {
+  font-size: clamp(14px, 2.1vw, 22px);
+  letter-spacing: 0;
+}
+.public-brand > span {
+  font-weight: 700;
+}
+.booking-schedule h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.booking-schedule label {
+  margin: 0;
+}
+.booking-dates {
+  display: flex;
+  gap: 8px;
+  overflow: auto;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.operations-layout .booking-dates button {
+  min-width: 72px;
+}
+.booking-dates button,
+.booking-slots button {
+  flex-direction: column;
+  gap: 3px;
+}
+.booking-controls,
+.booking-pc {
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.booking-controls {
+  background: #f6f9fd;
+}
+.booking-controls form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin: 10px 0;
+}
+.booking-device {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.booking-device p,
+.booking-device > span {
+  color: var(--muted);
+}
+.booking-device > span {
+  margin-left: auto;
+}
+.booking-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.operations-layout .booking-slots button {
+  min-height: 54px;
+}
+.booking-slots button:disabled {
+  opacity: 1;
+  background: #f3f5f7;
+  color: #535f70;
+}
+.booking-slots button:not(:disabled) {
+  border-color: #9fb9df;
+  color: #254c99;
+}
+.booking-slots button[aria-pressed="true"] {
+  background: #fff0d6;
+  color: #694113;
+  border-color: #dba453;
+}
+.booking-note {
+  padding: 14px 18px;
+  color: #556478;
+}
+.operations-layout .sidebar .brand {
+  min-height: 76px;
+  gap: 10px;
+  padding-inline: 14px;
+  font-size: 16px;
+  line-height: 1.2;
+}
+.operations-layout .workspace-filters {
+  align-items: flex-end;
+}
+.operations-layout .workspace-filters > select,
+.operations-layout .workspace-filters input {
+  height: 40px;
+}
+.operations-layout .attendance-actions > button {
+  width: 136px;
+  min-height: 40px;
+}
+.operations-layout .page-icon > img {
+  width: 77%;
+  height: 77%;
+  object-fit: contain;
+}
+.operations-layout .main {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.operations-layout .main > .topbar {
+  flex-shrink: 0;
+}
+.operations-layout .main > .content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  margin-block: 0;
+  width: 100%;
+}
+.operations-layout .content > .footer {
+  margin-top: auto;
+}
+.operations-layout .content > :has(+ .footer) {
+  margin-bottom: 26px;
+}
+.operations-layout .report-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+}
+.operations-layout .report-filters > select {
+  width: 100%;
+  max-width: none;
+}
+.operations-layout .report-filters > .search {
+  grid-column: span 2;
+  min-width: 0;
+}
+.report-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 800px) {
+  .operations-layout .report-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 390px) {
+  .operations-layout .report-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .operations-layout .report-filters > .search {
+    grid-column: auto;
+  }
+}
+.operations-layout .lab-pcs > div {
+  flex-wrap: wrap;
+}
+.mini-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.booking-block-controls {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 14px;
+}
+.booking-block-controls legend {
+  font-weight: 600;
+  padding: 0 5px;
+}
+.booking-block-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 6px;
+}
+.booking-block-options label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+.operations-layout .booking-block-options input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+@media (max-width: 650px) {
+  .mini-stats {
+    grid-template-columns: 1fr;
+  }
+}

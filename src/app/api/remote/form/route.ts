@@ -1,13 +1,28 @@
+import { db } from "@/lib/db";
 import { actor } from "@/lib/auth";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 export async function GET() {
   try {
     const u = await actor();
+    const policy = await db.remotePolicy.findUnique({
+      where: { id: "main" },
+      select: { templatePdf: true },
+    });
+    if (policy?.templatePdf)
+      return new Response(new Uint8Array(policy.templatePdf), {
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition":
+            'attachment; filename="formulir-remote-ukp.pdf"',
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
     const pdf = await PDFDocument.create(),
       page = pdf.addPage([595, 842]),
       font = await pdf.embedFont(StandardFonts.Helvetica),
       form = pdf.getForm();
-    page.drawText("LABTRACK - PERMOHONAN REMOTE PC", {
+    page.drawText("UNIVERSITAS KRISTEN PETRA - REMOTE PC", {
       x: 40,
       y: 795,
       size: 17,
@@ -86,15 +101,14 @@ export async function GET() {
       borderColor: rgb(0.75, 0.75, 0.8),
     });
     page.drawText(
-      "Surat ini belum merupakan persetujuan. Keputusan dicatat melalui LabTrack.",
+      "Surat ini belum merupakan persetujuan. Keputusan dicatat melalui portal UKP.",
       { x: 40, y: 40, size: 9, font },
     );
     form.updateFieldAppearances(font);
     return new Response(Buffer.from(await pdf.save()), {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition":
-          'attachment; filename="formulir-remote-labtrack.pdf"',
+        "Content-Disposition": 'attachment; filename="formulir-remote-ukp.pdf"',
         "Cache-Control": "no-store",
       },
     });

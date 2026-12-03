@@ -222,5 +222,26 @@ model RemoteRequest {
 model RemotePolicy {
   id          String   @id @default("main")
   templateUrl String?
+  templatePdf Bytes?
   updatedAt   DateTime @updatedAt
+}
+
+model BookingDay {
+  day String @id
+  blockedMask Int @default(0)
+}
+
+model BookingPCDay {
+  day String
+  pcId String
+  blockedMask Int
+  @@id([day, pcId])
+}
+
+model BookingPenalty {
+  reservationId String @id
+  userId String
+  endsAt DateTime
+  releasedAt DateTime?
+  @@index([userId, endsAt])
 }

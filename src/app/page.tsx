@@ -1,19 +1,19 @@
 import Image from "next/image";
 import Link from "next/link";
-import {
-  ArrowUpRight,
-  FlaskConical,
-  Monitor,
-  ScanLine,
-  ShieldCheck,
-} from "lucide-react";
+import { ArrowUpRight, Monitor, ScanLine, ShieldCheck } from "lucide-react";
 export default function Home() {
   return (
     <main className="public-site">
       <header className="public-nav">
         <Link href="/" className="public-brand">
-          <FlaskConical size={27} />
-          labtrack<span>petra.</span>
+          <Image
+            src="/images/ukp.png"
+            width={32}
+            height={32}
+            alt=""
+            className="ukp-logo"
+          />
+          <span>Universitas Kristen Petra</span>
         </Link>
         <nav aria-label="Navigasi utama">
           <a href="#laboratorium">Laboratorium</a>
@@ -29,7 +29,7 @@ export default function Home() {
           </div>
         </details>
         <Link className="public-login" href="/login">
-          Masuk LabTrack <ArrowUpRight size={17} />
+          Masuk portal <ArrowUpRight size={17} />
         </Link>
       </header>
       <section className="public-hero">
@@ -48,13 +48,13 @@ export default function Home() {
           </p>
           <div className="public-actions">
             <Link href="/login">
-              Masuk LabTrack <ArrowUpRight size={19} />
+              Masuk portal <ArrowUpRight size={19} />
             </Link>
           </div>
           <div className="hero-note">
             <span>AI / VR</span>
             <p>
-              10 PC Lab AI / RTX 3070
+              8 PC Lab AI / RTX 3070
               <br />
               Presensi laboratorium AI dan VR.
             </p>
@@ -173,7 +173,14 @@ export default function Home() {
       </section>
       <footer className="public-footer">
         <Link className="public-brand" href="/">
-          labtrack<span>petra.</span>
+          <Image
+            src="/images/ukp.png"
+            width={32}
+            height={32}
+            alt=""
+            className="ukp-logo"
+          />
+          <span>Universitas Kristen Petra</span>
         </Link>
         <p>
           Sistem informasi laboratorium AI & VR
@@ -181,7 +188,7 @@ export default function Home() {
           Universitas Kristen Petra, Surabaya
         </p>
         <Link href="/login">
-          Masuk LabTrack <ArrowUpRight size={16} />
+          Masuk portal <ArrowUpRight size={16} />
         </Link>
       </footer>
     </main>

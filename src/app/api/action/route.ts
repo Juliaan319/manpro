@@ -2,8 +2,16 @@ import { canAccessAccount, studentEmailMessage } from "@/lib/access";
 import { NextResponse } from "next/server";
 import { actor, rateLimit } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { reserve, review, cancel, checkin, checkout } from "@/lib/service";
-import { assertRole } from "@/lib/rules";
+import {
+  saveBookingSchedule,
+  reserve,
+  releaseBookingPenalty,
+  review,
+  cancel,
+  checkin,
+  checkout,
+} from "@/lib/service";
+import { assertRole, labels } from "@/lib/rules";
 import { z } from "zod";
 import { hash } from "bcryptjs";
 import { randomBytes, createHash } from "crypto";
@@ -21,6 +29,12 @@ export async function POST(req: Request) {
     const { action, ...d } = await req.json();
     let result: unknown;
     switch (action) {
+      case "bookingSchedule":
+        result = await saveBookingSchedule(u, d);
+        break;
+      case "releaseBookingPenalty":
+        result = await releaseBookingPenalty(u, d);
+        break;
       case "reserve":
         result = await reserve(u, d);
         break;
@@ -33,7 +47,7 @@ export async function POST(req: Request) {
         );
         break;
       case "cancel":
-        result = await cancel(u, z.string().parse(d.id));
+        result = await cancel(u, z.string().parse(d.id), d.reason);
         break;
       case "checkin":
         result = await checkin(u, d);
@@ -79,6 +93,28 @@ export async function POST(req: Request) {
             data: { actorId: u.id, action: "SAVE_LAB", entityId: lab.id },
           });
           return lab;
+        });
+        break;
+      }
+      case "pcStatus": {
+        assertRole(u.role, ["LAB_ADMIN"]);
+        const { id, status } = z
+          .object({
+            id: z.string().min(1),
+            status: z.enum(["AVAILABLE", "UNAVAILABLE"]),
+          })
+          .parse(d);
+        await db.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "PC" WHERE id=${id} FOR UPDATE`;
+          await tx.pC.update({ where: { id }, data: { status } });
+          await tx.auditLog.create({
+            data: {
+              actorId: u.id,
+              action: "SET_PC_STATUS",
+              entityId: id,
+              reason: labels[status],
+            },
+          });
         });
         break;
       }

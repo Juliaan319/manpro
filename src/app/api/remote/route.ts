@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { PDFDocument } from "pdf-lib";
 import { z } from "zod";
 import { actor, rateLimit } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -26,7 +27,10 @@ export async function GET() {
         select: remoteSelect,
         orderBy: { createdAt: "desc" },
       }),
-      db.remotePolicy.findUnique({ where: { id: "main" } }),
+      db.remotePolicy.findUnique({
+        where: { id: "main" },
+        select: { templateUrl: true },
+      }),
     ]);
     return NextResponse.json({
       requests,
@@ -57,6 +61,39 @@ export async function POST(req: Request) {
         throw new Error("Ukuran unggahan terlalu besar.");
       const f = await req.formData();
       const file = f.get("file");
+      if (f.get("action") === "template") {
+        assertRole(u.role, ["LAB_ADMIN"]);
+        if (
+          !(file instanceof File) ||
+          file.size === 0 ||
+          file.size > 5 * 1024 * 1024
+        )
+          throw new Error("Pilih file PDF maksimal 5 MB.");
+        const templatePdf = new Uint8Array(await file.arrayBuffer());
+        try {
+          if (!(await PDFDocument.load(templatePdf)).getPageCount())
+            throw new Error();
+        } catch {
+          throw new Error(
+            "File formulir harus berupa PDF valid dan tidak terkunci.",
+          );
+        }
+        await db.$transaction([
+          db.remotePolicy.upsert({
+            where: { id: "main" },
+            create: { id: "main", templatePdf },
+            update: { templatePdf, templateUrl: null },
+          }),
+          db.auditLog.create({
+            data: {
+              actorId: u.id,
+              action: "REMOTE_TEMPLATE",
+              entityId: "main",
+            },
+          }),
+        ]);
+        return NextResponse.json({ ok: true });
+      }
       if (!(file instanceof File))
         throw new Error("Surat PDF wajib diunggah sebelum mengajukan remote.");
       result = await requestRemote(
@@ -80,7 +117,7 @@ export async function POST(req: Request) {
           db.remotePolicy.upsert({
             where: { id: "main" },
             create: { id: "main", templateUrl },
-            update: { templateUrl },
+            update: { templateUrl, templatePdf: null },
           }),
           db.auditLog.create({
             data: {

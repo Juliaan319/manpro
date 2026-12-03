@@ -13,6 +13,15 @@ export async function rateLimit(key: string, limit = 20) {
   if (result[0].count > limit)
     throw new Error("Terlalu banyak percobaan. Tunggu satu menit.");
 }
+function localDemoStudent(email: string) {
+  return (
+    process.env.LABTRACK_LOCAL_DEMO_LOGIN === "true" &&
+    ["c14240017@john.petra.ac.id", "c140000001@john.petra.ac.id"].includes(
+      email,
+    )
+  );
+}
+
 export const authOptions: NextAuthOptions = {
   secret: process.env.NEXTAUTH_SECRET,
   session: { strategy: "jwt", maxAge: 8 * 60 * 60 },
@@ -33,8 +42,9 @@ export const authOptions: NextAuthOptions = {
         ]
       : []),
     Credentials({
-      name: "Akun LabTrack",
+      name: "Akun Universitas Kristen Petra",
       credentials: {
+        portal: { label: "Portal", type: "hidden" },
         email: { label: "Email", type: "email" },
         password: { label: "Kata sandi", type: "password" },
       },
@@ -46,7 +56,9 @@ export const authOptions: NextAuthOptions = {
         });
         if (
           !user ||
-          !["LAB_ADMIN", "HEAD_LAB"].includes(user.role) ||
+          (!["LAB_ADMIN", "HEAD_LAB"].includes(user.role) &&
+            (credentials.portal === "admin" ||
+              !localDemoStudent(user.email))) ||
           !canAccessAccount(user) ||
           !(await compare(credentials.password, user.passwordHash))
         )
@@ -100,7 +112,14 @@ export async function actor() {
   const user = await db.user.findUnique({ where: { id: session.user.id } });
   if (!user) throw new Error("Akun tidak ditemukan.");
   if (!canAccessAccount(user)) throw new Error(studentEmailMessage);
-  if (user.role === "USER" && session.user.authProvider !== "google")
+  if (
+    user.role === "USER" &&
+    session.user.authProvider !== "google" &&
+    !(
+      session.user.authProvider === "credentials" &&
+      localDemoStudent(user.email)
+    )
+  )
     throw new Error("Mahasiswa wajib masuk menggunakan akun Google kampus.");
   return user;
 }

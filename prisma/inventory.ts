@@ -15,7 +15,7 @@ export async function ensureAIInventory(db: PrismaClient) {
       gpu: "NVIDIA GeForce RTX 3070",
       vram: null,
     };
-    for (let i = 1; i <= 10; i++) {
+    for (let i = 1; i <= 8; i++) {
       const code = "AI-PC-" + String(i).padStart(2, "0");
       const existing = await tx.pC.findUnique({ where: { code } });
       if (existing && existing.laboratoryId !== lab.id)

@@ -193,7 +193,7 @@ test("admin mengelola laboratorium dan QR; kepala lab mengekspor laporan", async
   await page.getByLabel("Filter laboratorium").selectOption("lab-ai");
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: "CSV presensi" }).click();
-  expect((await download).suggestedFilename()).toBe("labtrack.csv");
+  expect((await download).suggestedFilename()).toBe("laporan-ukp.csv");
 });
 test("otorisasi HTTP dan pengalihan halaman privat", async ({
   page,
@@ -275,7 +275,7 @@ test("halaman publik dan portal mahasiswa responsif", async ({ page }) => {
   ).toBe(403);
   await page.goto("/mahasiswa");
   await expect(
-    page.getByRole("heading", { name: "Masuk LabTrack" }),
+    page.getByRole("heading", { name: "Masuk Universitas Kristen Petra" }),
   ).toBeVisible();
   await login(page, "c140000001@john.petra.ac.id");
   await expect(

@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
 import { actor } from "@/lib/auth";
-import { assertRole, labels } from "@/lib/rules";
+import { assertRole, duration, labels } from "@/lib/rules";
 import { reportWhere } from "@/lib/service";
+import { validUsageDuration } from "@/lib/usage-report";
 import { db } from "@/lib/db";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+const reportDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Jakarta",
+  dateStyle: "short",
+  timeStyle: "medium",
+});
+
 export async function GET(req: Request) {
   try {
     const u = await actor();
@@ -11,7 +18,24 @@ export async function GET(req: Request) {
     const p = new URL(req.url).searchParams;
     const where = reportWhere(p);
     const kind = p.get("kind") || "attendance";
+    const bookings = kind === "requests";
+    const csvExport = p.get("format") !== "pdf";
+    const hours = (minutes: number) =>
+      (minutes / 60).toLocaleString("id-ID", {
+        useGrouping: false,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+    let totalMinutes = 0;
+    let measuredRows = 0;
     let rows: string[][];
+    const durationCells = (minutes: number | null) => {
+      if (minutes !== null) {
+        totalMinutes += minutes;
+        measuredRows++;
+      }
+      return minutes === null ? ["", ""] : [String(minutes), hours(minutes)];
+    };
     if (kind === "requests") {
       const records = await db.pCBorrowRequest.findMany({
         where: {
@@ -72,15 +96,26 @@ export async function GET(req: Request) {
           "Selesai (WIB)",
           "Status",
           "Tujuan",
+          ...(csvExport
+            ? ["Durasi jadwal (menit)", "Durasi jadwal (jam)"]
+            : []),
         ],
         ...records.map((r) => [
           r.user.name,
           r.laboratory.name,
           r.pc.code,
-          r.startAt.toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }),
-          r.endAt.toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }),
+          reportDate.format(r.startAt),
+          reportDate.format(r.endAt),
           labels[r.status],
           r.purpose,
+          ...(csvExport
+            ? durationCells(
+                ["APPROVED", "COMPLETED"].includes(r.status) &&
+                  r.endAt >= r.startAt
+                  ? duration(r.startAt, r.endAt)
+                  : null,
+              )
+            : []),
         ]),
       ];
     } else {
@@ -96,18 +131,33 @@ export async function GET(req: Request) {
           "PC",
           "Masuk (WIB)",
           "Keluar (WIB)",
-          "Durasi (menit)",
+          ...(csvExport ? [] : ["Durasi (menit)"]),
           "Status",
+          ...(csvExport
+            ? ["Durasi tercatat (menit)", "Durasi tercatat (jam)"]
+            : []),
         ],
         ...records.map((r) => [
           r.user.name,
           r.laboratory.name,
           r.pc?.code || "-",
-          r.checkIn.toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }),
-          r.checkOut?.toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) ||
-            "Tidak diketahui / aktif",
-          r.durationMinutes?.toString() || "-",
+          reportDate.format(r.checkIn),
+          r.checkOut
+            ? reportDate.format(r.checkOut)
+            : "Tidak diketahui / aktif",
+          ...(csvExport ? [] : [r.durationMinutes?.toString() ?? "-"]),
           labels[r.status],
+          ...(csvExport
+            ? durationCells(
+                validUsageDuration({
+                  ...r,
+                  checkIn: r.checkIn.toISOString(),
+                  checkOut: r.checkOut?.toISOString() ?? null,
+                })
+                  ? r.durationMinutes
+                  : null,
+              )
+            : []),
         ]),
       ];
     }
@@ -117,7 +167,7 @@ export async function GET(req: Request) {
       let page = pdf.addPage([842, 595]),
         y = 560;
       page.drawText(
-        "LabTrack - Laporan " +
+        "Universitas Kristen Petra - Laporan " +
           (kind === "requests" ? "Peminjaman" : "Presensi"),
         { x: 30, y, size: 18, font },
       );
@@ -140,29 +190,58 @@ export async function GET(req: Request) {
       return new Response(Buffer.from(await pdf.save()), {
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": 'attachment; filename="labtrack.pdf"',
+          "Content-Disposition": 'attachment; filename="laporan-ukp.pdf"',
         },
       });
     }
+    const columns = rows[0].length;
+    const summary = (label: string, detail: string, totals: string[] = []) => [
+      label,
+      detail,
+      ...Array<string>(columns - 2 - totals.length).fill(""),
+      ...totals,
+    ];
+    const period =
+      (p.get("from") || "awal data") + " s.d. " + (p.get("to") || "akhir data");
+    rows.push(
+      Array<string>(columns).fill(""),
+      summary("Periode (WIB)", period),
+      summary("Jumlah data", String(rows.length - 1)),
+      summary("Baris yang dihitung", String(measuredRows)),
+      summary(
+        bookings ? "TOTAL JAM JADWAL" : "TOTAL JAM PRESENSI",
+        bookings
+          ? "Reservasi disetujui atau selesai"
+          : "Sesi selesai dengan durasi valid",
+        [String(totalMinutes), hours(totalMinutes)],
+      ),
+      summary(
+        "Total jam dan menit",
+        Math.floor(totalMinutes / 60) +
+          " jam " +
+          (totalMinutes % 60) +
+          " menit",
+      ),
+    );
     const csv =
-      "\uFEFF" +
+      "\uFEFFsep=;\r\n" +
       rows
         .map((row) =>
           row
             .map(
               (v) =>
                 '"' +
-                (/^[=+@-]/.test(v) ? "'" : "") +
+                (/^\s*[=+@-]/.test(v) && v !== "-" ? "'" : "") +
                 v.replaceAll('"', '""') +
                 '"',
             )
-            .join(","),
+            .join(";"),
         )
         .join("\r\n");
     return new Response(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": 'attachment; filename="labtrack.csv"',
+        "Content-Disposition": 'attachment; filename="laporan-ukp.csv"',
       },
     });
   } catch {

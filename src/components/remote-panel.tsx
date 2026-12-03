@@ -127,10 +127,13 @@ export default function RemotePanel({
   }
   async function configure(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const f = new FormData(form);
     try {
       setBusy(true);
-      await send({ action: "template", url: f.get("url") });
+      f.set("action", "template");
+      await send(f);
+      form.reset();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Gagal menyimpan.");
     } finally {
@@ -163,77 +166,95 @@ export default function RemotePanel({
           {error}
         </p>
       )}
-      <section className="remote-intro">
-        <div>
-          <span className="eyebrow">PERMOHONAN AKSES JARAK JAUH</span>
-          <h2>Ajukan PC untuk pekerjaan beberapa hari.</h2>
-          <p>
-            Isi surat permohonan terlebih dahulu. Jadwal remote hanya berlaku
-            setelah disetujui administrator.
-          </p>
-        </div>
-        {!head && (
-          <button className="primary" onClick={() => setShow(!show)}>
-            <Plus size={17} />
-            Ajukan remote PC
-          </button>
-        )}
-      </section>
-      <div className="remote-steps">
-        <div>
-          <FileText />
-          <strong>1. Isi formulir</strong>
-          <p>
-            Unduh formulir, lengkapi identitas, jadwal, dan tujuan penggunaan.
-          </p>
-          <a
-            className="button"
-            href={template}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <ArrowDownToLine size={16} />
-            Unduh / buka formulir
-          </a>
-        </div>
-        <div>
-          <Upload />
-          <strong>2. Unggah surat</strong>
-          <p>
-            Unggah surat yang telah diisi sebagai PDF, maksimal 5 MB, bersama
-            pengajuan Anda.
-          </p>
-        </div>
-        <div>
-          <ShieldCheck />
-          <strong>3. Tunggu persetujuan</strong>
-          <p>
-            Admin memeriksa surat dan konflik jadwal sebelum memberikan izin.
-          </p>
-        </div>
-      </div>
+      {user.role === "USER" && (
+        <>
+          <section className="remote-intro">
+            <div>
+              <span className="eyebrow">PERMOHONAN AKSES JARAK JAUH</span>
+              <h2>Ajukan PC untuk pekerjaan beberapa hari.</h2>
+              <p>
+                Isi surat permohonan terlebih dahulu. Jadwal remote hanya
+                berlaku setelah disetujui administrator.
+              </p>
+            </div>
+            {!head && (
+              <button className="primary" onClick={() => setShow(!show)}>
+                <Plus size={17} />
+                Ajukan remote PC
+              </button>
+            )}
+          </section>
+          <div className="remote-steps">
+            <div>
+              <FileText />
+              <strong>1. Isi formulir</strong>
+              <p>
+                Unduh formulir, lengkapi identitas, jadwal, dan tujuan
+                penggunaan.
+              </p>
+              <a
+                className="button"
+                href={template}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ArrowDownToLine size={16} />
+                Unduh / buka formulir
+              </a>
+            </div>
+            <div>
+              <Upload />
+              <strong>2. Unggah surat</strong>
+              <p>
+                Unggah surat yang telah diisi sebagai PDF, maksimal 5 MB,
+                bersama pengajuan Anda.
+              </p>
+            </div>
+            <div>
+              <ShieldCheck />
+              <strong>3. Tunggu persetujuan</strong>
+              <p>
+                Admin memeriksa surat dan konflik jadwal sebelum memberikan
+                izin.
+              </p>
+            </div>
+          </div>
+        </>
+      )}
       {admin && (
         <details className="remote-settings">
           <summary>Pengaturan formulir permohonan</summary>
           <form onSubmit={configure}>
             <label>
-              Tautan Google Docs / surat kampus (HTTPS, opsional)
+              PDF formulir baru (maksimal 5 MB)
               <input
-                name="url"
-                type="url"
-                placeholder="https://docs.google.com/..."
-                defaultValue={template.startsWith("https://") ? template : ""}
+                name="file"
+                type="file"
+                accept="application/pdf,.pdf"
+                required
               />
             </label>
             <p className="muted">
-              Kosongkan untuk menggunakan formulir PDF bawaan. Pastikan
-              mahasiswa dapat membuka tautan yang dipasang.
+              PDF yang disimpan langsung menjadi formulir yang diunduh
+              mahasiswa.
             </p>
-            <button disabled={busy}>Simpan tautan formulir</button>
+            <div className="row-actions">
+              <button className="primary" disabled={busy}>
+                Simpan PDF terbaru
+              </button>
+              <a
+                className="button"
+                href={template}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Buka formulir saat ini
+              </a>
+            </div>
           </form>
         </details>
       )}
-      {show && !head && (
+      {show && user.role === "USER" && (
         <section className="panel remote-form">
           <div className="panel-heading">
             <h2>Pengajuan remote PC baru</h2>

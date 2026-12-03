@@ -3,6 +3,7 @@ import AccountProfile from "./account-profile";
 import LabScanner from "./lab-scanner";
 import RemotePanel from "./remote-panel";
 import Analytics from "./analytics";
+import BookingSchedule from "./booking-schedule";
 import UsageReport from "./usage-report";
 import { usageReviewReason } from "@/lib/usage-report";
 import Image from "next/image";
@@ -36,7 +37,7 @@ import {
   Search,
   Users,
   X,
-  Settings,
+  UserRound,
   FileChartColumn,
   ClipboardList,
   MapPin,
@@ -78,7 +79,6 @@ type PC = {
   effectiveStatus: string;
   connectivity: string;
   monitoring: boolean;
-  lastHeartbeat: string | null;
   telemetry?: Telemetry[];
 };
 type Person = {
@@ -134,6 +134,9 @@ type Data = {
     reason: string | null;
     createdAt: string;
   }[];
+  bookingPenalties: { userId: string; endsAt: string }[];
+  bookingPCDays: { day: string; pcId: string; blockedMask: number }[];
+  bookingDays: { day: string; blockedMask: number }[];
   occupancy: { id: string; pcId: string; startAt: string; endAt: string }[];
 };
 type FormValues = Record<string, string | boolean>;
@@ -142,7 +145,7 @@ const titles: Record<string, string> = {
   dashboard: "Ringkasan aktivitas",
   laboratorium: "Laboratorium",
   peminjaman: "Peminjaman PC",
-  pengajuan: "Pengajuan peminjaman",
+  pengajuan: "Request Pengajuan",
   "riwayat-peminjaman": "Riwayat peminjaman",
   presensi: "Presensi aktif",
   "riwayat-presensi": "Riwayat presensi",
@@ -158,7 +161,7 @@ const navItems = [
   ["remote", "Remote PC", Monitor],
   ["laboratorium", "Laboratorium", FlaskConical],
   ["peminjaman", "Peminjaman PC", Monitor],
-  ["pengajuan", "Pengajuan peminjaman", ClipboardList],
+  ["pengajuan", "Request Pengajuan", ClipboardList],
   ["pc", "Data PC", Monitor],
   ["presensi", "Presensi", Activity],
   ["monitoring", "Monitoring PC", Wifi],
@@ -166,7 +169,7 @@ const navItems = [
   ["riwayat-presensi", "Riwayat presensi", Clock],
   ["laporan", "Riwayat & laporan", FileChartColumn],
   ["pengguna", "Pengguna", Users],
-  ["profil", "Profil", Settings],
+  ["profil", "Profil", UserRound],
 ] as const;
 function dt(v: string | null) {
   return v
@@ -377,6 +380,17 @@ export default function Workspace({
     try {
       const v: Record<string, unknown> = { ...values };
       const action = modal;
+      if (action === "checkin" && data?.user.role === "LAB_ADMIN") {
+        const booking = data.requests.find(
+          (r) => r.id === values.reservationId,
+        );
+        if (!booking) throw new Error("Pilih reservasi yang berlaku.");
+        Object.assign(v, {
+          laboratoryId: booking.laboratoryId,
+          targetUserId: booking.userId,
+          purpose: booking.purpose,
+        });
+      }
       if (action === "reserve") {
         v.startAt = new Date(
           String(values.startAt) + ":00+07:00",
@@ -413,9 +427,14 @@ export default function Workspace({
   }
   if (!data)
     return (
-      <main className="loading">
-        <FlaskConical size={36} />
-        <h1>Menyiapkan ruang kerja…</h1>
+      <main className="loading" aria-busy={!failure}>
+        <Image
+          src="/images/ukp.png"
+          width={64}
+          height={64}
+          alt="Universitas Kristen Petra"
+        />
+
         {failure && (
           <>
             <p role="alert">{failure}</p>
@@ -456,9 +475,9 @@ export default function Workspace({
         );
   const authorized = permitted.some((n) => n[0] === section);
   const borrowingLabs = labs.filter((l) => l.code !== "VR");
-  const borrowingPCs = pcs.filter((p) => p.laboratory.code !== "VR");
   const filteredPC = pcs.filter(
     (p) =>
+      p.laboratory.code !== "VR" &&
       (!labFilter || p.laboratoryId === labFilter) &&
       (!search ||
         (p.code + " " + p.name).toLowerCase().includes(search.toLowerCase())),
@@ -492,9 +511,25 @@ export default function Workspace({
           v.toLowerCase().includes(search.toLowerCase()),
         )),
   );
+  const todayWib = new Date(serverTime).toLocaleDateString("en-CA", {
+    timeZone: "Asia/Jakarta",
+  });
+  const todaysBookings = requests.filter(
+    (r) =>
+      r.status === "APPROVED" &&
+      new Date(r.startAt).toLocaleDateString("en-CA", {
+        timeZone: "Asia/Jakarta",
+      }) === todayWib,
+  );
   const pending = requests.filter((r) => r.status === "PENDING");
   const filters = (
-    <div className="filters">
+    <div
+      className={
+        ["laporan", "riwayat"].includes(section)
+          ? "filters workspace-filters report-filters"
+          : "filters workspace-filters"
+      }
+    >
       <div className="search">
         <Search size={17} />
         <input
@@ -542,6 +577,36 @@ export default function Workspace({
               </option>
             ))}
           </select>
+          {["laporan", "riwayat"].includes(section) && (
+            <>
+              <select
+                aria-label="Filter PC"
+                value={pcFilter}
+                onChange={(e) => setPcFilter(e.target.value)}
+              >
+                <option value="">Semua PC</option>
+                {pcs
+                  .filter((p) => !labFilter || p.laboratoryId === labFilter)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.code}
+                    </option>
+                  ))}
+              </select>
+              <select
+                aria-label="Filter jenis pengguna"
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+              >
+                <option value="">Semua jenis pengguna</option>
+                {["STUDENT", "LECTURER", "STAFF", "EXTERNAL"].map((t) => (
+                  <option key={t} value={t}>
+                    {labels[t]}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <label className="date-filter">
             Dari tanggal
             <input
@@ -628,13 +693,20 @@ export default function Workspace({
                           </button>
                         </>
                       )}
-                    {r.userId === user.id &&
+                    {(admin || r.userId === user.id) &&
                       ["PENDING", "APPROVED"].includes(r.status) &&
-                      new Date(r.startAt) > new Date() && (
+                      !attendance.some((s) => s.reservationId === r.id) &&
+                      Date.parse(admin ? r.endAt : r.startAt) >
+                        Date.parse(serverTime) && (
                         <button
                           className="small"
                           onClick={() => {
-                            if (confirm("Batalkan pengajuan ini?"))
+                            if (admin) {
+                              reset({ id: r.id });
+                              setModal("cancel");
+                              return;
+                            }
+                            if (confirm("Batalkan reservasi PC ini?"))
                               void safe("cancel", { id: r.id });
                           }}
                         >
@@ -728,14 +800,18 @@ export default function Workspace({
                           Pindai QR untuk keluar
                         </Link>
                       )}
-                      {s.userId === user.id && admin && (
-                        <button
-                          className="small primary"
-                          onClick={() => safe("checkout", { id: s.id })}
-                        >
-                          Keluar
-                        </button>
-                      )}
+                      {admin &&
+                        todaysBookings.some(
+                          (r) =>
+                            r.id === s.reservationId && r.userId === s.userId,
+                        ) && (
+                          <button
+                            className="small primary"
+                            onClick={() => safe("checkout", { id: s.id })}
+                          >
+                            Bantu check-out
+                          </button>
+                        )}
                       {admin && (
                         <button
                           className="small"
@@ -797,19 +873,15 @@ export default function Workspace({
           </button>
         )}
         <Link className="brand" href="/app/dashboard">
-          <span className="brand-icon">
-            <FlaskConical size={23} />
-          </span>
-          LabTrack<span className="brand-dot">.</span>
+          <Image
+            src="/images/ukp.png"
+            width={42}
+            height={42}
+            alt=""
+            className="ukp-logo"
+          />
+          <span>Universitas Kristen Petra</span>
         </Link>
-        <div className="institution">
-          UNIVERSITAS KRISTEN PETRA
-          <span>
-            {staff
-              ? "Portal pengelola laboratorium"
-              : "Portal mahasiswa · AI & VR"}
-          </span>
-        </div>
         <nav aria-label="Navigasi portal">
           {[
             { title: "UTAMA", keys: ["dashboard", "laboratorium"] },
@@ -842,7 +914,7 @@ export default function Workspace({
                       aria-current={section === key ? "page" : undefined}
                       onClick={() => setMobile(false)}
                     >
-                      <Icon size={17} />
+                      <Icon size={17} aria-hidden="true" />
                       {title}
                       {key === "pengajuan" && pending.length > 0 && (
                         <span className="nav-count">{pending.length}</span>
@@ -857,7 +929,9 @@ export default function Workspace({
         <div className="sidebar-labs">
           <div className="nav-label">LABORATORIUM</div>
           {labs.map((l) => {
-            const total = pcs.filter((p) => p.laboratoryId === l.id).length,
+            const total = pcs.filter(
+                (p) => p.laboratoryId === l.id && l.code !== "VR",
+              ).length,
               available = pcs.filter(
                 (p) =>
                   p.laboratoryId === l.id && p.effectiveStatus === "AVAILABLE",
@@ -908,7 +982,7 @@ export default function Workspace({
             >
               <Menu />
             </button>
-            LabTrack
+            Universitas Kristen Petra
             <ChevronRight size={14} />
             <strong>
               {!staff && section === "dashboard"
@@ -951,17 +1025,10 @@ export default function Workspace({
             <>
               <div className="page-heading">
                 <span className="page-icon" aria-hidden="true">
-                  {section === "dashboard" ? (
-                    <LayoutDashboard size={24} />
-                  ) : section === "profil" ? (
-                    <Users size={24} />
-                  ) : (
-                    <FlaskConical size={24} />
-                  )}
+                  <Image src="/images/ukp.png" width={40} height={40} alt="" />
                 </span>
                 <div>
                   <div className="eyebrow">
-                    LABTRACK /{" "}
                     {staff ? "PENGELOLAAN LABORATORIUM" : "RUANG PENGGUNA"}
                   </div>
                   <h1>
@@ -1004,7 +1071,13 @@ export default function Workspace({
                         "Catatan penggunaan dan aktivitas laboratorium."}
                   </p>
                 </div>
-                <div className="heading-actions">
+                <div
+                  className={
+                    section === "presensi"
+                      ? "heading-actions attendance-actions"
+                      : "heading-actions"
+                  }
+                >
                   {section === "dashboard" && staff ? (
                     <div className="heading-search">
                       <Search size={16} />
@@ -1023,7 +1096,10 @@ export default function Workspace({
                   )}
                   {(section === "peminjaman" ||
                     (section === "dashboard" && user.role !== "HEAD_LAB")) && (
-                    <button className="primary" onClick={() => open("reserve")}>
+                    <button
+                      className="primary"
+                      onClick={() => router.push("/app/peminjaman#jadwal")}
+                    >
                       <Plus size={16} />
                       Ajukan peminjaman
                     </button>
@@ -1112,9 +1188,7 @@ export default function Workspace({
                     <div className="panel-heading">
                       <div>
                         <h2>Pemesanan saya yang berjalan</h2>
-                        <p>
-                          Pengajuan menunggu dan reservasi disetujui milik Anda.
-                        </p>
+                        <p>Reservasi aktif milik Anda.</p>
                       </div>
                       <Link className="text-link" href="/app/peminjaman">
                         Pesan PC <Plus size={15} />
@@ -1351,12 +1425,33 @@ export default function Workspace({
                         </p>
                         <div className="lab-pcs">
                           {pcs
-                            .filter((p) => p.laboratoryId === l.id)
+                            .filter(
+                              (p) => p.laboratoryId === l.id && l.code !== "VR",
+                            )
                             .map((p) => (
                               <div key={p.id}>
                                 <Monitor size={17} />
                                 <strong>{p.code}</strong>
                                 <Badge value={p.effectiveStatus} />
+                                {admin && (
+                                  <button
+                                    className="small"
+                                    aria-label={"Atur status " + p.code}
+                                    onClick={() =>
+                                      void safe("pcStatus", {
+                                        id: p.id,
+                                        status:
+                                          p.status === "AVAILABLE"
+                                            ? "UNAVAILABLE"
+                                            : "AVAILABLE",
+                                      })
+                                    }
+                                  >
+                                    {p.status === "AVAILABLE"
+                                      ? "Nonaktifkan"
+                                      : "Aktifkan"}
+                                  </button>
+                                )}
                               </div>
                             ))}
                         </div>
@@ -1365,8 +1460,7 @@ export default function Workspace({
                             <button
                               className="primary"
                               onClick={() => {
-                                reset({ laboratoryId: l.id });
-                                setModal("reserve");
+                                router.push("/app/peminjaman#jadwal");
                               }}
                             >
                               Pilih komputer
@@ -1414,203 +1508,72 @@ export default function Workspace({
               ) && (
                 <>
                   {filters}
-                  {section === "peminjaman" && !staff && (
-                    <>
-                      {" "}
-                      <div className="panel-heading">
-                        <div>
-                          <h2>Pilih komputer Anda</h2>
-                          <p>
-                            Status operasional saat ini. Jadwal diperiksa
-                            kembali saat pengajuan.
-                          </p>
-                        </div>
-                        <Link className="text-link" href="/app/peminjaman">
-                          Kalender jadwal <ArrowRight size={15} />
-                        </Link>
-                      </div>
-                      <div className="student-pcs">
-                        {borrowingPCs.map((p) => (
-                          <article className="student-pc" key={p.id}>
-                            <div className="pc-card-head">
-                              <span className="pc-symbol">
-                                <Monitor size={25} />
-                              </span>
-                              <Badge value={p.effectiveStatus} />
-                            </div>
-                            <small>{p.laboratory.name}</small>
-                            <h3>{p.code}</h3>
-                            <p>
-                              {p.gpu || "Komputer non-GPU"}
-                              <br />
-                              {p.cpu} · {p.ram}
-                            </p>
-                            <button
-                              disabled={[
-                                "MAINTENANCE",
-                                "UNAVAILABLE",
-                                "REMOTE",
-                              ].includes(p.status)}
-                              onClick={() => {
-                                reset({
-                                  pcId: p.id,
-                                  laboratoryId: p.laboratoryId,
-                                });
-                                setModal("reserve");
-                              }}
-                            >
-                              {[
-                                "MAINTENANCE",
-                                "UNAVAILABLE",
-                                "REMOTE",
-                              ].includes(p.status)
-                                ? "Tidak tersedia"
-                                : "Pilih jadwal"}{" "}
-                              <ArrowRight size={16} />
-                            </button>
-                          </article>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                  <section className="panel">
-                    <div className="panel-heading">
-                      <div>
-                        <h2>
-                          {section === "pengajuan"
-                            ? "Daftar pengajuan"
-                            : "Pengajuan saya"}
-                        </h2>
-                        <p>
-                          Persetujuan hanya memblokir jadwal yang disetujui.
-                        </p>
-                      </div>
-                      <span className="subtle-pill">
-                        {selectedRequests.length} pengajuan
-                      </span>
-                    </div>
-                    {requestTable(selectedRequests)}
-                  </section>
+                  {section === "peminjaman" &&
+                    !staff &&
+                    data.bookingPenalties[0] && (
+                      <p className="notice" role="status">
+                        Peminjaman PC dibatasi sampai{" "}
+                        {new Date(
+                          data.bookingPenalties[0].endsAt,
+                        ).toLocaleString("id-ID", {
+                          timeZone: "Asia/Jakarta",
+                        })}{" "}
+                        WIB karena reservasi terlewat tanpa presensi.
+                      </p>
+                    )}
                   {section === "peminjaman" && (
-                    <section className="panel calendar-panel">
+                    <div id="jadwal">
+                      <BookingSchedule
+                        day={calendarDate}
+                        today={new Date(data.serverTime).toLocaleDateString(
+                          "en-CA",
+                          { timeZone: "Asia/Jakarta" },
+                        )}
+                        now={data.serverTime}
+                        days={data.bookingDays}
+                        pcDays={data.bookingPCDays}
+                        availablePCs={pcs.filter(
+                          (p) => p.laboratory.code !== "VR",
+                        )}
+                        pcs={filteredPC}
+                        occupancy={data.occupancy}
+                        admin={admin}
+                        onDay={setCalendarDate}
+                        onSave={(values) => safe("bookingSchedule", values)}
+                        onPick={(pc, startAt, endAt) => {
+                          if (!staff && data.bookingPenalties.length) {
+                            toast.error("Peminjaman PC sedang dibatasi.");
+                            return;
+                          }
+                          reset({ pcId: pc.id, startAt, endAt });
+                          setModal("reserve");
+                        }}
+                      />
+                    </div>
+                  )}
+                  {section !== "peminjaman" && (
+                    <section className="panel">
                       <div className="panel-heading">
                         <div>
-                          <h2>Kalender ketersediaan PC</h2>
+                          <h2>
+                            {section === "pengajuan"
+                              ? "Request Pengajuan"
+                              : "Riwayat peminjaman"}
+                          </h2>
                           <p>
-                            Jadwal dalam WIB · biru menunjukkan reservasi
-                            disetujui.
+                            Persetujuan hanya memblokir jadwal yang disetujui.
                           </p>
                         </div>
-                        <input
-                          aria-label="Tanggal kalender"
-                          type="date"
-                          value={calendarDate}
-                          onChange={(e) => setCalendarDate(e.target.value)}
-                        />
+                        <span className="subtle-pill">
+                          {selectedRequests.length} pengajuan
+                        </span>
                       </div>
-                      <div className="calendar-scroll">
-                        <div className="calendar">
-                          <div className="calendar-head">
-                            <span>Komputer</span>
-                            {Array.from({ length: 12 }, (_, i) => (
-                              <span key={i}>
-                                {String(i + 7).padStart(2, "0")}.00
-                              </span>
-                            ))}
-                          </div>
-                          {filteredPC
-                            .filter((p) => p.laboratory.code !== "VR")
-                            .map((p) => (
-                              <div key={p.id} className="calendar-row">
-                                <strong>
-                                  {p.code}
-                                  <small>{labels[p.effectiveStatus]}</small>
-                                </strong>
-                                {Array.from({ length: 12 }, (_, i) => {
-                                  const start = new Date(
-                                      calendarDate +
-                                        "T" +
-                                        String(i + 7).padStart(2, "0") +
-                                        ":00:00+07:00",
-                                    ),
-                                    end = new Date(+start + 3600000);
-                                  const busy = data.occupancy.some(
-                                    (r) =>
-                                      r.pcId === p.id &&
-                                      new Date(r.startAt) < end &&
-                                      new Date(r.endAt) > start,
-                                  );
-                                  const pendingHere = requests.some(
-                                    (r) =>
-                                      r.pcId === p.id &&
-                                      r.status === "PENDING" &&
-                                      new Date(r.startAt) < end &&
-                                      new Date(r.endAt) > start,
-                                  );
-                                  const state = [
-                                    "REMOTE",
-                                    "MAINTENANCE",
-                                    "UNAVAILABLE",
-                                  ].includes(p.status)
-                                    ? "MAINTENANCE"
-                                    : busy
-                                      ? "APPROVED"
-                                      : pendingHere
-                                        ? "PENDING"
-                                        : "AVAILABLE";
-                                  return (
-                                    <button
-                                      key={i}
-                                      className={"slot " + state.toLowerCase()}
-                                      aria-label={
-                                        p.code +
-                                        " " +
-                                        dt(start.toISOString()) +
-                                        " " +
-                                        labels[state]
-                                      }
-                                      onClick={() => {
-                                        reset({
-                                          pcId: p.id,
-                                          startAt:
-                                            calendarDate +
-                                            "T" +
-                                            String(i + 7).padStart(2, "0") +
-                                            ":00",
-                                          endAt:
-                                            calendarDate +
-                                            "T" +
-                                            String(i + 8).padStart(2, "0") +
-                                            ":00",
-                                        });
-                                        setModal("reserve");
-                                      }}
-                                      disabled={state === "MAINTENANCE" || busy}
-                                    />
-                                  );
-                                })}
-                              </div>
-                            ))}
-                        </div>
-                      </div>
-                      <div className="legend">
-                        {[
-                          "AVAILABLE",
-                          "PENDING",
-                          "APPROVED",
-                          "IN_USE",
-                          "REMOTE",
-                          "MAINTENANCE",
-                          "COMPLETED",
-                        ].map((s) => (
-                          <Badge key={s} value={s} />
-                        ))}
-                      </div>
+                      {requestTable(selectedRequests)}
                     </section>
                   )}
                 </>
               )}
-              {section === "presensi" && <LabScanner />}
+              {section === "presensi" && !staff && <LabScanner />}
               {["presensi", "riwayat-presensi"].includes(section) && (
                 <>
                   {filters}
@@ -1669,7 +1632,6 @@ export default function Workspace({
                           </div>
                           <div className="connectivity">
                             <Badge value={p.connectivity} />
-                            <small>Heartbeat: {dt(p.lastHeartbeat)}</small>
                           </div>
                           {section === "monitoring" && (
                             <>
@@ -1744,41 +1706,12 @@ export default function Workspace({
               {["laporan", "riwayat"].includes(section) && (
                 <>
                   {filters}
-                  <div className="filters">
-                    <select
-                      aria-label="Filter PC"
-                      value={pcFilter}
-                      onChange={(e) => setPcFilter(e.target.value)}
-                    >
-                      <option value="">Semua PC</option>
-                      {pcs
-                        .filter(
-                          (p) => !labFilter || p.laboratoryId === labFilter,
-                        )
-                        .map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.code}
-                          </option>
-                        ))}
-                    </select>
-                    <select
-                      aria-label="Filter jenis pengguna"
-                      value={typeFilter}
-                      onChange={(e) => setTypeFilter(e.target.value)}
-                    >
-                      <option value="">Semua jenis pengguna</option>
-                      {["STUDENT", "LECTURER", "STAFF", "EXTERNAL"].map((t) => (
-                        <option key={t} value={t}>
-                          {labels[t]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
                   <UsageReport
                     sessions={selectedAttendance}
                     requests={selectedRequests}
                     pcs={pcs.filter(
                       (p) =>
+                        p.laboratory.code !== "VR" &&
                         (!labFilter || p.laboratoryId === labFilter) &&
                         (!pcFilter || p.id === pcFilter),
                     )}
@@ -1814,6 +1747,7 @@ export default function Workspace({
                             <th>Email</th>
                             <th>Jenis</th>
                             <th>Peran</th>
+                            <th>Peminjaman PC</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1823,6 +1757,38 @@ export default function Workspace({
                               <td>{u.email}</td>
                               <td>{labels[u.userType]}</td>
                               <td>{labels[u.role]}</td>
+                              <td>
+                                {data.bookingPenalties.some(
+                                  (p) => p.userId === u.id,
+                                ) ? (
+                                  <>
+                                    <span>
+                                      Dibatasi sampai{" "}
+                                      {new Date(
+                                        data.bookingPenalties.find(
+                                          (p) => p.userId === u.id,
+                                        )!.endsAt,
+                                      ).toLocaleString("id-ID", {
+                                        timeZone: "Asia/Jakarta",
+                                      })}{" "}
+                                      WIB
+                                    </span>
+                                    {admin && (
+                                      <button
+                                        className="small"
+                                        onClick={() => {
+                                          reset({ userId: u.id });
+                                          setModal("releaseBookingPenalty");
+                                        }}
+                                      >
+                                        Cabut pembatasan
+                                      </button>
+                                    )}
+                                  </>
+                                ) : (
+                                  "Normal"
+                                )}
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -1873,11 +1839,7 @@ export default function Workspace({
             </>
           )}
           <footer className="footer">
-            <span>© 2026 LabTrack · Universitas Kristen Petra</span>
-            <span>
-              <span className="dot green" />
-              Pembaruan otomatis setiap 20 detik
-            </span>
+            <span>© 2026 Universitas Kristen Petra</span>
           </footer>
         </main>
       </div>
@@ -1896,13 +1858,14 @@ export default function Workspace({
       >
         <div className="dialog-header">
           <div>
-            <span className="eyebrow">LABTRACK</span>
             <h2>
               {
                 (
                   {
                     reserve: "Ajukan peminjaman PC",
                     review: "Tolak pengajuan",
+                    cancel: "Batalkan reservasi PC",
+                    releaseBookingPenalty: "Cabut pembatasan peminjaman",
                     checkin: scanId
                       ? "Scan presensi harian"
                       : "Masuk laboratorium",
@@ -1981,53 +1944,32 @@ export default function Workspace({
           <form onSubmit={handleSubmit(submit)}>
             {modal === "reserve" && (
               <>
-                <Field label="Laboratorium">
-                  <select {...register("laboratoryId")}>
-                    <option value="">Semua laboratorium</option>
-                    {borrowingLabs
-                      .filter((l) => l.active)
-                      .map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.name}
-                        </option>
-                      ))}
-                  </select>
-                </Field>
-                <Field label="Komputer">
-                  <select {...register("pcId", { required: true })}>
-                    <option value="">Pilih komputer</option>
-                    {borrowingPCs
-                      .filter(
-                        (p) =>
-                          (!watched.laboratoryId ||
-                            p.laboratoryId === watched.laboratoryId) &&
-                          !["MAINTENANCE", "UNAVAILABLE", "REMOTE"].includes(
-                            p.status,
-                          ),
-                      )
-                      .map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.code} · {p.gpu || p.cpu}
-                        </option>
-                      ))}
-                  </select>
-                </Field>
-                <div className="form-grid">
-                  <Field label="Mulai (WIB)">
-                    <input
-                      type="datetime-local"
-                      required
-                      {...register("startAt", { required: true })}
-                    />
-                  </Field>
-                  <Field label="Selesai (WIB)">
-                    <input
-                      type="datetime-local"
-                      required
-                      {...register("endAt", { required: true })}
-                    />
-                  </Field>
-                </div>
+                <input
+                  type="hidden"
+                  {...register("pcId", { required: true })}
+                />
+                <input
+                  type="hidden"
+                  {...register("startAt", { required: true })}
+                />
+                <input
+                  type="hidden"
+                  {...register("endAt", { required: true })}
+                />
+                <p className="notice">
+                  <strong>
+                    {pcs.find((p) => p.id === watched.pcId)?.code}
+                  </strong>
+                  <br />
+                  {watched.startAt &&
+                    dt(
+                      new Date(
+                        String(watched.startAt) + ":00+07:00",
+                      ).toISOString(),
+                    )}
+                  {" – "}
+                  {String(watched.endAt || "").slice(-5)} WIB
+                </p>
                 <Field label="Tujuan peminjaman">
                   <textarea
                     minLength={5}
@@ -2036,16 +1978,30 @@ export default function Workspace({
                   />
                 </Field>
                 <div className="notice">
-                  Pengajuan akan ditinjau administrator. Waktu diproses dalam
-                  Asia/Jakarta (WIB).
+                  Slot langsung dikonfirmasi jika masih tersedia. Jadwal
+                  menggunakan WIB.
                 </div>
               </>
             )}
-            {modal === "review" && (
-              <Field label="Alasan penolakan">
+            {(modal === "review" || modal === "cancel") && (
+              <Field
+                label={
+                  modal === "cancel" ? "Alasan pembatalan" : "Alasan penolakan"
+                }
+              >
                 <textarea
                   required
                   minLength={5}
+                  {...register("reason", { required: true })}
+                />
+              </Field>
+            )}
+            {modal === "releaseBookingPenalty" && (
+              <Field label="Alasan pencabutan">
+                <textarea
+                  required
+                  minLength={5}
+                  maxLength={1000}
                   {...register("reason", { required: true })}
                 />
               </Field>
@@ -2059,56 +2015,78 @@ export default function Workspace({
                     memperbarui jam keluar terakhir.
                   </div>
                 )}
-                {admin && (
-                  <Field label="Pengguna (kosongkan untuk diri sendiri)">
-                    <select {...register("targetUserId")}>
-                      <option value="">Saya sendiri</option>
-                      {data.users.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name}
+                {admin ? (
+                  <Field label="Reservasi PC hari ini">
+                    <select
+                      required
+                      {...register("reservationId", { required: true })}
+                    >
+                      <option value="">
+                        {todaysBookings.length
+                          ? "Pilih pemesan"
+                          : "Tidak ada reservasi hari ini"}
+                      </option>
+                      {todaysBookings.map((r) => (
+                        <option
+                          key={r.id}
+                          value={r.id}
+                          disabled={
+                            Date.parse(r.startAt) > Date.parse(serverTime) ||
+                            Date.parse(r.endAt) <= Date.parse(serverTime) ||
+                            attendance.some(
+                              (s) =>
+                                s.userId === r.userId && s.status === "ACTIVE",
+                            )
+                          }
+                        >
+                          {r.user.name} · {r.pc.code} · {dt(r.startAt)} –{" "}
+                          {dt(r.endAt)}
                         </option>
                       ))}
                     </select>
                   </Field>
+                ) : (
+                  <>
+                    <Field label="Laboratorium">
+                      <select
+                        required
+                        {...register("laboratoryId", { required: true })}
+                      >
+                        <option value="">Pilih laboratorium</option>
+                        {labs
+                          .filter((l) => l.active)
+                          .map((l) => (
+                            <option key={l.id} value={l.id}>
+                              {l.name}
+                            </option>
+                          ))}
+                      </select>
+                    </Field>
+                    <Field label="Reservasi disetujui (opsional)">
+                      <select {...register("reservationId")}>
+                        <option value="">Kunjungan tanpa reservasi PC</option>
+                        {requests
+                          .filter(
+                            (r) =>
+                              r.status === "APPROVED" &&
+                              r.userId === (watched.targetUserId || user.id),
+                          )
+                          .map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.pc.code} · {dt(r.startAt)}
+                            </option>
+                          ))}
+                      </select>
+                    </Field>
+                    <Field label="Tujuan aktivitas">
+                      <textarea
+                        required
+                        minLength={5}
+                        {...register("purpose", { required: true })}
+                      />
+                    </Field>
+                  </>
                 )}
-                <Field label="Laboratorium">
-                  <select
-                    required
-                    {...register("laboratoryId", { required: true })}
-                  >
-                    <option value="">Pilih laboratorium</option>
-                    {labs
-                      .filter((l) => l.active)
-                      .map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.name}
-                        </option>
-                      ))}
-                  </select>
-                </Field>
-                <Field label="Reservasi disetujui (opsional)">
-                  <select {...register("reservationId")}>
-                    <option value="">Kunjungan tanpa reservasi PC</option>
-                    {requests
-                      .filter(
-                        (r) =>
-                          r.status === "APPROVED" &&
-                          r.userId === (watched.targetUserId || user.id),
-                      )
-                      .map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.pc.code} · {dt(r.startAt)}
-                        </option>
-                      ))}
-                  </select>
-                </Field>
-                <Field label="Tujuan aktivitas">
-                  <textarea
-                    required
-                    minLength={5}
-                    {...register("purpose", { required: true })}
-                  />
-                </Field>
               </>
             )}
             {modal === "checkout" && (

@@ -1,10 +1,9 @@
-import { actor } from "@/lib/auth";
+import AuthForm from "@/components/auth-form";
 import { redirect } from "next/navigation";
-export default async function Page() {
-  try {
-    await actor();
-  } catch {
-    redirect("/login");
-  }
-  redirect("/app/dashboard");
+import { actor } from "@/lib/auth";
+
+export default async function AdminLogin() {
+  const user = await actor().catch(() => null);
+  if (user) redirect("/app/dashboard");
+  return <AuthForm admin />;
 }

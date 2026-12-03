@@ -1,19 +1,13 @@
 import { NextResponse } from "next/server";
 import { actor } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { reconcileNoShows } from "@/lib/service";
 import { connectivity } from "@/lib/rules";
 export async function GET() {
   try {
     const u = await actor();
     const privileged = u.role !== "USER";
-    await db.pCBorrowRequest.updateMany({
-      where: {
-        status: { in: ["PENDING", "APPROVED"] },
-        endAt: { lt: new Date() },
-        attendance: { is: null },
-      },
-      data: { status: "EXPIRED" },
-    });
+    await reconcileNoShows(privileged ? undefined : u.id);
     const [labs, pcs, requests, attendance, users, audits] = await Promise.all([
       db.laboratory.findMany({ orderBy: { code: "asc" } }),
       db.pC.findMany({
@@ -109,6 +103,17 @@ export async function GET() {
       attendance,
       users,
       audits,
+      bookingPenalties: await db.bookingPenalty.findMany({
+        where: {
+          userId: privileged ? undefined : u.id,
+          releasedAt: null,
+          endsAt: { gt: now },
+        },
+        select: { userId: true, endsAt: true },
+        orderBy: { endsAt: "desc" },
+      }),
+      bookingPCDays: await db.bookingPCDay.findMany(),
+      bookingDays: await db.bookingDay.findMany(),
       occupancy: [...occupancy, ...remoteSlots],
     });
   } catch {
