@@ -121,7 +121,7 @@ type Attendance = {
 };
 type Data = {
   serverTime: string;
-  user: Person;
+  user: Person & { canSwitchMode: boolean; studentMode: boolean };
   labs: Lab[];
   pcs: PC[];
   requests: Borrow[];
@@ -346,6 +346,13 @@ export default function Workspace({
     });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error);
+    if (
+      action === "switchStudentMode" ||
+      (action === "updateUserRole" && values.userId === data?.user.id)
+    ) {
+      window.location.assign("/app/dashboard");
+      return j.result;
+    }
     toast.success(
       action === "checkin" && values.qr
         ? j.result?.status === "ACTIVE"
@@ -1014,6 +1021,20 @@ export default function Workspace({
               </span>
             </summary>
             <div className="account-dropdown">
+              {user.canSwitchMode && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void safe("switchStudentMode", {
+                      enabled: !user.studentMode,
+                    })
+                  }
+                >
+                  {user.studentMode
+                    ? "Kembali ke administrator"
+                    : "Ganti ke mahasiswa"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => signOut({ callbackUrl: "/login" })}
@@ -1142,7 +1163,7 @@ export default function Workspace({
                       onClick={() => open("createUser")}
                     >
                       <Plus size={17} />
-                      Tambah pengguna
+                      Tambah administrator
                     </button>
                   )}
                 </div>
@@ -1764,6 +1785,7 @@ export default function Workspace({
                             <th>Jenis</th>
                             <th>Peran</th>
                             <th>Peminjaman PC</th>
+                            {admin && <th>Tindakan</th>}
                           </tr>
                         </thead>
                         <tbody>
@@ -1805,6 +1827,38 @@ export default function Workspace({
                                   "Normal"
                                 )}
                               </td>
+                              {admin && (
+                                <td>
+                                  <div className="row-actions">
+                                    <button
+                                      className="small"
+                                      onClick={() => {
+                                        reset({
+                                          userId: u.id,
+                                          role:
+                                            u.role === "LAB_ADMIN"
+                                              ? "LAB_ADMIN"
+                                              : "USER",
+                                        });
+                                        setModal("updateUserRole");
+                                      }}
+                                    >
+                                      Ubah peran
+                                    </button>
+                                    {u.id !== user.id && (
+                                      <button
+                                        className="small danger"
+                                        onClick={() => {
+                                          reset({ userId: u.id });
+                                          setModal("deleteUser");
+                                        }}
+                                      >
+                                        Hapus
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              )}
                             </tr>
                           ))}
                         </tbody>
@@ -1889,7 +1943,9 @@ export default function Workspace({
                     lab: "Data laboratorium",
                     pc: "Data komputer",
                     profile: "Ubah profil",
-                    createUser: "Tambah pengguna",
+                    createUser: "Tambah administrator",
+                    updateUserRole: "Ubah peran pengguna",
+                    deleteUser: "Hapus pengguna",
                     device: "Kredensial agen",
                     qr: "QR presensi laboratorium",
                   } as Record<string, string>
@@ -2221,40 +2277,46 @@ export default function Workspace({
                 </Field>
               </>
             )}
+            {(modal === "updateUserRole" || modal === "deleteUser") && (
+              <>
+                <input type="hidden" {...register("userId")} />
+                <p>
+                  {
+                    data.users.find((entry) => entry.id === watched.userId)
+                      ?.email
+                  }
+                </p>
+                {modal === "updateUserRole" ? (
+                  <Field label="Peran">
+                    <select {...register("role")}>
+                      <option value="USER">Mahasiswa</option>
+                      <option value="LAB_ADMIN">Administrator</option>
+                    </select>
+                  </Field>
+                ) : (
+                  <p className="notice">
+                    Akses akun akan dihapus. Riwayat peminjaman dan presensi
+                    tetap tersimpan.
+                  </p>
+                )}
+              </>
+            )}
             {modal === "createUser" && (
               <>
-                <Field label="Nama">
-                  <input required {...register("name")} />
-                </Field>
-                <Field label="Email">
-                  <input type="email" required {...register("email")} />
-                </Field>
-                <Field label="Kata sandi sementara">
+                <Field label="NRP Informatika Petra">
                   <input
-                    type="password"
-                    minLength={10}
                     required
-                    {...register("password")}
+                    pattern="[cC]14[0-9]+"
+                    maxLength={32}
+                    placeholder="c14240017"
+                    autoCapitalize="none"
+                    {...register("nrp", { required: true })}
                   />
                 </Field>
-                <Field label="Peran">
-                  <select {...register("role")}>
-                    {["USER", "LAB_ADMIN", "HEAD_LAB"].map((s) => (
-                      <option key={s} value={s}>
-                        {labels[s]}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Jenis pengguna">
-                  <select {...register("userType")}>
-                    {["STUDENT", "LECTURER", "STAFF", "EXTERNAL"].map((s) => (
-                      <option key={s} value={s}>
-                        {labels[s]}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                <p className="notice">
+                  NRP ini diberi akses Administrator. Pengguna masuk dengan
+                  akun Google kampus @john.petra.ac.id.
+                </p>
               </>
             )}
             {modal === "device" && (

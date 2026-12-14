@@ -7,7 +7,9 @@ export function canAccessAccount(user: {
   role: string;
   email: string;
   userType: string;
+  deletedAt?: Date | null;
 }) {
+  if (user.deletedAt) return false;
   return (
     user.role === "LAB_ADMIN" ||
     user.role === "HEAD_LAB" ||

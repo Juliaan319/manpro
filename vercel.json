@@ -1,0 +1,3 @@
+{
+  "buildCommand": "if [ \"$VERCEL_ENV\" = production ]; then DATABASE_URL=\"${DATABASE_URL_UNPOOLED:?Missing direct production database connection}\" npm run db:migrate || exit $?; fi; npm run build"
+}

@@ -2,8 +2,13 @@ import { NextAuthOptions, getServerSession } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import { syncGoogleUser } from "./google-auth";
+import { cookies } from "next/headers";
 import { compare } from "bcryptjs";
-import { canAccessAccount, studentEmailMessage } from "./access";
+import {
+  canAccessAccount,
+  isInformaticsEmail,
+  studentEmailMessage,
+} from "./access";
 import { db } from "./db";
 export async function rateLimit(key: string, limit = 20) {
   const now = new Date();
@@ -108,7 +113,9 @@ export const authOptions: NextAuthOptions = {
     },
   },
 };
-export async function actor() {
+export const studentModeCookie = "manpro-student-mode";
+
+export async function actor(useStudentMode = true) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new Error("Silakan masuk terlebih dahulu.");
   const user = await db.user.findUnique({ where: { id: session.user.id } });
@@ -123,5 +130,19 @@ export async function actor() {
     )
   )
     throw new Error("Mahasiswa wajib masuk menggunakan akun Google kampus.");
-  return user;
+  const canSwitchMode =
+    user.role === "LAB_ADMIN" &&
+    isInformaticsEmail(user.email) &&
+    session.user.authProvider === "google";
+  const studentMode =
+    useStudentMode &&
+    canSwitchMode &&
+    (await cookies()).get(studentModeCookie)?.value === user.id;
+  return {
+    ...user,
+    role: studentMode ? ("USER" as const) : user.role,
+    userType: studentMode ? ("STUDENT" as const) : user.userType,
+    canSwitchMode,
+    studentMode,
+  };
 }

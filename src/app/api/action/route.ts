@@ -1,6 +1,6 @@
-import { canAccessAccount, studentEmailMessage } from "@/lib/access";
+import { canAccessAccount, isInformaticsEmail, studentEmailMessage } from "@/lib/access";
 import { NextResponse } from "next/server";
-import { actor, rateLimit } from "@/lib/auth";
+import { actor, rateLimit, studentModeCookie } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   saveBookingSchedule,
@@ -14,7 +14,6 @@ import {
 } from "@/lib/service";
 import { assertRole, labels } from "@/lib/rules";
 import { z } from "zod";
-import { hash } from "bcryptjs";
 import { randomBytes, createHash } from "crypto";
 export async function POST(req: Request) {
   try {
@@ -216,43 +215,117 @@ export async function POST(req: Request) {
         });
         break;
       }
-      case "createUser": {
+      case "switchStudentMode": {
+        const account = await actor(false);
+        if (!account.canSwitchMode)
+          throw new Error(
+            "Mode mahasiswa hanya tersedia untuk admin yang masuk dengan Google Informatika Petra.",
+          );
+        const enabled = z.boolean().parse(d.enabled);
+        const response = NextResponse.json({ ok: true });
+        response.cookies.set(studentModeCookie, enabled ? account.id : "", {
+          path: "/",
+          httpOnly: true,
+          sameSite: "lax",
+          secure: new URL(applicationOrigin).protocol === "https:",
+          maxAge: enabled ? 8 * 60 * 60 : 0,
+        });
+        return response;
+      }
+      case "updateUserRole":
+      case "deleteUser": {
         assertRole(u.role, ["LAB_ADMIN"]);
-        const p = z
-          .object({
-            name: z.string().min(3),
-            email: z.string().email(),
-            password: z.string().min(10),
-            role: z.enum(["USER", "LAB_ADMIN", "HEAD_LAB"]),
-            userType: z.enum(["STUDENT", "LECTURER", "STAFF", "EXTERNAL"]),
-          })
-          .parse(d);
-        if (
-          !canAccessAccount({
-            role: p.role,
-            email: p.email,
-            userType: p.userType,
-          })
-        )
-          throw new Error(studentEmailMessage);
+        const id = z.string().min(1).parse(d.userId);
+        const deleting = action === "deleteUser";
+        const role = deleting
+          ? undefined
+          : z.enum(["USER", "LAB_ADMIN"]).parse(d.role);
+        if (deleting && id === u.id)
+          throw new Error("Anda tidak dapat menghapus akun sendiri.");
         await db.$transaction(async (tx) => {
-          const created = await tx.user.create({
-            data: {
-              name: p.name,
-              email: p.email.toLowerCase(),
-              passwordHash: await hash(p.password, 12),
-              role: p.role,
-              userType: p.userType,
-            },
+          await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(731822)`;
+          const admin = await tx.user.findUniqueOrThrow({
+            where: { id: u.id },
+          });
+          if (admin.deletedAt || admin.role !== "LAB_ADMIN")
+            throw new Error("Akses administrator diperlukan.");
+          const target = await tx.user.findUniqueOrThrow({
+            where: { id, deletedAt: null },
+          });
+          if (
+            target.role === "LAB_ADMIN" &&
+            role !== "LAB_ADMIN" &&
+            (await tx.user.count({
+              where: { role: "LAB_ADMIN", deletedAt: null },
+            })) <= 1
+          )
+            throw new Error(
+              "Portal harus tetap memiliki minimal satu administrator.",
+            );
+          if (
+            role === "USER" &&
+            !canAccessAccount({ ...target, role, userType: "STUDENT" })
+          )
+            throw new Error(studentEmailMessage);
+          await tx.user.update({
+            where: { id },
+            data: deleting
+              ? { deletedAt: new Date() }
+              : { role, ...(role === "USER" ? { userType: "STUDENT" } : {}) },
           });
           await tx.auditLog.create({
             data: {
               actorId: u.id,
-              action: "CREATE_USER",
-              entityId: created.id,
-              reason: p.role,
+              action: deleting ? "DELETE_USER" : "UPDATE_USER_ROLE",
+              entityId: id,
+              reason: deleting
+                ? target.email
+                : target.email +
+                  " · " +
+                  labels[target.role] +
+                  " → " +
+                  labels[role!],
             },
           });
+        });
+        break;
+      }
+      case "createUser": {
+        assertRole(u.role, ["LAB_ADMIN"]);
+        const { nrp } = z.object({ nrp: z.string().trim().max(32) }).parse(d);
+        const email = nrp.toLowerCase() + "@john.petra.ac.id";
+        if (!isInformaticsEmail(email)) throw new Error(studentEmailMessage);
+        result = await db.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
+          const existing = await tx.user.findUnique({
+            where: { email },
+            select: { id: true, deletedAt: true, role: true },
+          });
+          if (existing?.deletedAt) throw new Error("Akun ini sudah dihapus.");
+          if (existing?.role === "LAB_ADMIN")
+            throw new Error("NRP ini sudah terdaftar sebagai administrator.");
+          const user = await tx.user.upsert({
+            where: { email },
+            create: {
+              name: nrp.toUpperCase(),
+              email,
+              identity: nrp.toUpperCase(),
+              passwordHash: "google-only:" + randomBytes(32).toString("hex"),
+              role: "LAB_ADMIN",
+              userType: "STUDENT",
+            },
+            update: { role: "LAB_ADMIN", userType: "STUDENT" },
+            select: { id: true },
+          });
+          await tx.auditLog.create({
+            data: {
+              actorId: u.id,
+              action: existing ? "UPDATE_USER_ROLE" : "CREATE_USER",
+              entityId: user.id,
+              reason: email + " → Administrator",
+            },
+          });
+          return user;
         });
         break;
       }

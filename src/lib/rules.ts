@@ -36,6 +36,8 @@ export const labels: Record<string, string> = {
   deleteLab: "Penghapusan laboratorium",
   deletePC: "Penghapusan komputer",
   CREATE_USER: "Pembuatan pengguna",
+  UPDATE_USER_ROLE: "Perubahan peran pengguna",
+  DELETE_USER: "Penghapusan akses pengguna",
   ROTATE_DEVICE_SECRET: "Rotasi rahasia perangkat",
   ASSIST_CHECKOUT: "Bantuan keluar laboratorium",
   ASSIST_CHECKIN: "Bantuan masuk laboratorium",

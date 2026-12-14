@@ -38,6 +38,7 @@ export async function GET() {
       }),
       privileged
         ? db.user.findMany({
+            where: { deletedAt: null },
             select: {
               id: true,
               name: true,
@@ -80,6 +81,8 @@ export async function GET() {
         email: u.email,
         role: u.role,
         userType: u.userType,
+        canSwitchMode: u.canSwitchMode,
+        studentMode: u.studentMode,
         identity: u.identity,
         institution: u.institution,
       },

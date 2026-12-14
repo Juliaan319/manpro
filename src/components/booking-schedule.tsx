@@ -43,7 +43,6 @@ export default function BookingSchedule({
   onReserve: (slots: Slot[]) => Promise<boolean>;
   onSave: (data: Record<string, unknown>) => Promise<unknown>;
 }) {
-  const [until, setUntil] = useState("");
   const [blockFrom, setBlockFrom] = useState("");
   const [blockTo, setBlockTo] = useState("");
   const [pcIds, setPcIds] = useState<string[]>([]);
@@ -138,26 +137,6 @@ export default function BookingSchedule({
       </div>
       {admin && (
         <div className="booking-controls">
-          <strong>Buka jadwal peminjaman</strong>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save({ mode: "generate", from: day, to: until || day });
-            }}
-          >
-            <label>
-              Buka jadwal dari tanggal terpilih sampai
-              <input
-                type="date"
-                min={day}
-                value={until || day}
-                onChange={(e) => setUntil(e.target.value)}
-              />
-            </label>
-            <button className="primary" disabled={busy}>
-              Buat jadwal
-            </button>
-          </form>
           <fieldset className="booking-block-controls">
             <legend>Blokir atau buka kembali slot PC</legend>
             <div className="row-actions">
