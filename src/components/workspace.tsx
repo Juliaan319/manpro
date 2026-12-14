@@ -999,19 +999,30 @@ export default function Workspace({
                   : titles[section]}
             </strong>
           </div>
-          <div className="account">
-            <span className="avatar">
-              {user.name
-                .split(" ")
-                .map((s) => s[0])
-                .slice(0, 2)
-                .join("")}
-            </span>
-            <div>
-              <strong>{user.name}</strong>
-              <small>{labels[user.role]}</small>
+          <details className="account account-menu">
+            <summary aria-label={`Menu akun ${user.name}`}>
+              <span className="avatar" aria-hidden="true">
+                {user.name
+                  .split(" ")
+                  .map((s) => s[0])
+                  .slice(0, 2)
+                  .join("")}
+              </span>
+              <span className="account-name">
+                <strong>{user.name}</strong>
+                <small>{labels[user.role]}</small>
+              </span>
+            </summary>
+            <div className="account-dropdown">
+              <button
+                type="button"
+                onClick={() => signOut({ callbackUrl: "/login" })}
+              >
+                <LogOut size={17} aria-hidden="true" />
+                Keluar akun
+              </button>
             </div>
-          </div>
+          </details>
         </header>
         <main className="content">
           {failure && (
