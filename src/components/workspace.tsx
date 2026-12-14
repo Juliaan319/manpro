@@ -448,7 +448,10 @@ export default function Workspace({
     staff = user.role !== "USER";
   const permitted = admin
     ? navItems.filter(
-        (n) => !["riwayat-peminjaman", "riwayat-presensi"].includes(n[0]),
+        (n) =>
+          !["riwayat-peminjaman", "riwayat-presensi", "monitoring"].includes(
+            n[0],
+          ),
       )
     : staff
       ? navItems.filter((n) =>
@@ -1540,13 +1543,15 @@ export default function Workspace({
                         admin={admin}
                         onDay={setCalendarDate}
                         onSave={(values) => safe("bookingSchedule", values)}
-                        onPick={(pc, startAt, endAt) => {
-                          if (!staff && data.bookingPenalties.length) {
-                            toast.error("Peminjaman PC sedang dibatasi.");
-                            return;
-                          }
-                          reset({ pcId: pc.id, startAt, endAt });
-                          setModal("reserve");
+                        onReserve={async (slots) => {
+                          const result = await safe("reserveSlots", {
+                            slots: slots.map(({ pcId, startAt, endAt }) => ({
+                              pcId,
+                              startAt: startAt + ":00+07:00",
+                              endAt: endAt + ":00+07:00",
+                            })),
+                          });
+                          return Boolean(result);
                         }}
                       />
                     </div>
@@ -1970,13 +1975,6 @@ export default function Workspace({
                   {" – "}
                   {String(watched.endAt || "").slice(-5)} WIB
                 </p>
-                <Field label="Tujuan peminjaman">
-                  <textarea
-                    minLength={5}
-                    required
-                    {...register("purpose", { required: true })}
-                  />
-                </Field>
                 <div className="notice">
                   Slot langsung dikonfirmasi jika masih tersedia. Jadwal
                   menggunakan WIB.
@@ -2138,7 +2136,7 @@ export default function Workspace({
                     <input required {...register("name")} />
                   </Field>
                 </div>
-                <Field label="Laboratorium">
+                <Field label={editing ? "Lokasi laboratorium" : "Laboratorium"}>
                   <select required {...register("laboratoryId")}>
                     <option value="">Pilih laboratorium</option>
                     {labs.map((l) => (
@@ -2148,6 +2146,15 @@ export default function Workspace({
                     ))}
                   </select>
                 </Field>
+                {editing &&
+                  "laboratoryId" in editing &&
+                  watched.laboratoryId &&
+                  watched.laboratoryId !== editing.laboratoryId && (
+                    <p className="notice">
+                      Simpan untuk memindahkan PC ini ke laboratorium yang
+                      dipilih.
+                    </p>
+                  )}
                 <Field label="Deskripsi">
                   <textarea {...register("description")} />
                 </Field>

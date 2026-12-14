@@ -24,6 +24,7 @@ export default async function Login({
       googleEnabled={Boolean(
         process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET,
       )}
+      demoEnabled={process.env.LABTRACK_LOCAL_DEMO_LOGIN === "true"}
       initialError={initialError}
     />
   );

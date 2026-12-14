@@ -56,6 +56,8 @@ export const authOptions: NextAuthOptions = {
         });
         if (
           !user ||
+          (credentials.portal === "demo" &&
+            (user.role !== "USER" || !localDemoStudent(user.email))) ||
           (!["LAB_ADMIN", "HEAD_LAB"].includes(user.role) &&
             (credentials.portal === "admin" ||
               !localDemoStudent(user.email))) ||

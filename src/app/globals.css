@@ -3100,11 +3100,16 @@ body {
 }
 .public-mobile-menu summary {
   cursor: pointer;
-  padding: 11px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
   border: 1px solid #dae1d1;
   border-radius: 9px;
-  font-size: 12px;
   list-style: none;
+}
+.public-mobile-menu summary::-webkit-details-marker {
+  display: none;
 }
 .public-mobile-menu > div {
   position: absolute;
@@ -3128,7 +3133,10 @@ body {
   background: #edf1e7;
   border-radius: 8px;
 }
-@media (max-width: 900px) {
+@media (max-width: 1100px), (max-width: 1400px) and (pointer: coarse) {
+  .public-nav nav {
+    display: none;
+  }
   .public-mobile-menu {
     display: block;
     margin-left: auto;

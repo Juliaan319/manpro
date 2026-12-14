@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CalendarDays, Monitor } from "lucide-react";
 
+type Slot = { pcId: string; startAt: string; endAt: string };
 type Day = { day: string; blockedMask: number };
 type PC = {
   id: string;
@@ -26,7 +27,7 @@ export default function BookingSchedule({
   occupancy,
   admin,
   onDay,
-  onPick,
+  onReserve,
   onSave,
 }: {
   day: string;
@@ -39,7 +40,7 @@ export default function BookingSchedule({
   occupancy: { pcId: string; startAt: string; endAt: string }[];
   admin: boolean;
   onDay: (day: string) => void;
-  onPick: (pc: PC, start: string, end: string) => void;
+  onReserve: (slots: Slot[]) => Promise<boolean>;
   onSave: (data: Record<string, unknown>) => Promise<unknown>;
 }) {
   const [until, setUntil] = useState("");
@@ -47,6 +48,20 @@ export default function BookingSchedule({
   const [blockTo, setBlockTo] = useState("");
   const [pcIds, setPcIds] = useState<string[]>([]);
   const [selectedHours, setSelectedHours] = useState<number[]>(hours);
+  const [selection, setSelection] = useState<Slot[]>([]);
+  const confirmation = useRef<HTMLDialogElement>(null);
+  const [reserving, setReserving] = useState(false);
+  async function reserveSelection() {
+    setReserving(true);
+    try {
+      if (await onReserve(selection)) {
+        confirmation.current?.close();
+        setSelection([]);
+      }
+    } finally {
+      setReserving(false);
+    }
+  }
   const [busy, setBusy] = useState(false);
   const schedule = days.find((d) => d.day === day);
   const week = Array.from({ length: 7 }, (_, index) =>
@@ -227,11 +242,6 @@ export default function BookingSchedule({
           </fieldset>
         </div>
       )}
-      {!schedule && (
-        <p className="booking-note">
-          Jadwal tanggal ini belum dibuka oleh admin.
-        </p>
-      )}
       {!pcs.length && (
         <p className="booking-note">Tidak ada PC yang sesuai dengan filter.</p>
       )}
@@ -249,18 +259,15 @@ export default function BookingSchedule({
           );
           const status = reserved
             ? "Dipesan"
-            : !schedule
-              ? "Belum dibuka"
-              : (masks.get(pc.id) ?? schedule.blockedMask) & (1 << (hour - 8))
-                ? "Diblokir"
-                : startTime <= Date.parse(now)
-                  ? "Lewat"
-                  : !pc.laboratory.active ||
-                      ["MAINTENANCE", "UNAVAILABLE", "REMOTE"].includes(
-                        pc.status,
-                      )
-                    ? "Tidak tersedia"
-                    : "Tersedia";
+            : (masks.get(pc.id) ?? schedule?.blockedMask ?? 0) &
+                (1 << (hour - 8))
+              ? "Diblokir"
+              : startTime <= Date.parse(now)
+                ? "Lewat"
+                : !pc.laboratory.active ||
+                    ["MAINTENANCE", "UNAVAILABLE", "REMOTE"].includes(pc.status)
+                  ? "Tidak tersedia"
+                  : "Tersedia";
           return { start, end, status, hour };
         });
         return (
@@ -279,32 +286,125 @@ export default function BookingSchedule({
               </span>
             </div>
             <div className="booking-slots">
-              {slots.map((slot) => (
-                <button
-                  key={slot.hour}
-                  disabled={slot.status !== "Tersedia"}
-                  onClick={() => onPick(pc, slot.start, slot.end)}
-                  aria-label={
-                    pc.code +
-                    " " +
-                    hourText(slot.hour) +
-                    (slot.status === "Tersedia"
-                      ? " Tersedia"
-                      : " Tidak dapat dipilih")
-                  }
-                >
-                  <strong>
-                    {hourText(slot.hour)}–{hourText(slot.hour + 1)}
-                  </strong>
-                  {(admin || slot.status === "Tersedia") && (
-                    <span>{slot.status}</span>
-                  )}
-                </button>
-              ))}
+              {slots.map((slot) => {
+                const matches = (item: Slot) =>
+                  item.pcId === pc.id && item.startAt === slot.start;
+                const selected = selection.some(matches);
+                return (
+                  <button
+                    key={slot.hour}
+                    data-reserved={slot.status === "Dipesan"}
+                    aria-pressed={selected}
+                    disabled={
+                      reserving ||
+                      (selected
+                        ? false
+                        : slot.status !== "Tersedia" || selection.length >= 64)
+                    }
+                    onClick={() =>
+                      setSelection((current) =>
+                        selected
+                          ? current.filter((item) => !matches(item))
+                          : [
+                              ...current,
+                              {
+                                pcId: pc.id,
+                                startAt: slot.start,
+                                endAt: slot.end,
+                              },
+                            ],
+                      )
+                    }
+                    aria-label={
+                      pc.code +
+                      " " +
+                      hourText(slot.hour) +
+                      (admin ||
+                      slot.status === "Tersedia" ||
+                      slot.status === "Dipesan"
+                        ? " " + slot.status
+                        : " Tidak dapat dipilih")
+                    }
+                  >
+                    <strong>
+                      {hourText(slot.hour)}–{hourText(slot.hour + 1)}
+                    </strong>
+                    {(admin ||
+                      slot.status === "Tersedia" ||
+                      slot.status === "Dipesan") && (
+                      <span>
+                        {selected && slot.status === "Tersedia"
+                          ? "Dipilih"
+                          : slot.status}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </article>
         );
       })}
+      {selection.length > 0 && (
+        <div className="booking-selection-bar">
+          <span role="status">{selection.length} slot dipilih</span>
+          <button
+            className="primary"
+            onClick={() => confirmation.current?.showModal()}
+          >
+            Lanjutkan
+          </button>
+        </div>
+      )}
+      <dialog
+        className="booking-confirmation"
+        ref={confirmation}
+        aria-labelledby="booking-confirmation-title"
+        onCancel={(event) => {
+          if (reserving) event.preventDefault();
+        }}
+      >
+        <div className="dialog-header">
+          <h2 id="booking-confirmation-title">Konfirmasi peminjaman PC</h2>
+        </div>
+        <ul className="booking-confirmation-slots">
+          {selection.map((slot) => (
+            <li key={slot.pcId + "/" + slot.startAt}>
+              <strong>
+                {availablePCs.find((pc) => pc.id === slot.pcId)?.code ?? "PC"}
+              </strong>
+              <span>
+                {new Date(slot.startAt + ":00+07:00").toLocaleDateString(
+                  "id-ID",
+                  {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                    timeZone: "Asia/Jakarta",
+                  },
+                )}
+                {" · "}
+                {slot.startAt.slice(-5)}–{slot.endAt.slice(-5)} WIB
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="dialog-actions">
+          <button
+            disabled={reserving}
+            onClick={() => confirmation.current?.close()}
+          >
+            Kembali
+          </button>
+          <button
+            className="primary"
+            disabled={reserving}
+            onClick={reserveSelection}
+          >
+            {reserving ? "Menyimpan…" : "Simpan"}
+          </button>
+        </div>
+      </dialog>
     </section>
   );
 }

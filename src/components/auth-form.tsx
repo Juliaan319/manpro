@@ -9,10 +9,12 @@ import { ArrowRight, ShieldCheck, Monitor } from "lucide-react";
 export default function AuthForm({
   googleEnabled = false,
   admin = false,
+  demoEnabled = false,
   initialError = "",
 }: {
   googleEnabled?: boolean;
   admin?: boolean;
+  demoEnabled?: boolean;
   initialError?: string;
 }) {
   const router = useRouter();
@@ -47,13 +49,13 @@ export default function AuthForm({
         email: values.email.trim(),
         password: values.password,
         redirect: false,
-        portal: "admin",
+        portal: admin ? "admin" : "demo",
       });
       if (result?.error)
         throw new Error(
           "Email atau kata sandi tidak sesuai, atau akun ini harus masuk melalui Google.",
         );
-      router.replace("/admin");
+      router.replace(admin ? "/admin" : destination());
       router.refresh();
     } catch (e) {
       setError(
@@ -149,8 +151,9 @@ export default function AuthForm({
               {error}
             </p>
           )}
-          {admin && (
+          {(admin || demoEnabled) && (
             <form onSubmit={handleSubmit(submit)}>
+              {!admin && <h3>Masuk dengan akun demo</h3>}
               <label>
                 Email
                 <input

@@ -4,11 +4,6 @@ export async function ensureAIInventory(db: PrismaClient) {
     const lab = await tx.laboratory.findUniqueOrThrow({
       where: { code: "AI" },
     });
-    const template = await tx.pC.findUniqueOrThrow({
-      where: { code: "AI-PC-01" },
-    });
-    if (template.laboratoryId !== lab.id)
-      throw new Error("PC acuan tidak berada di Laboratorium AI.");
     const specs = {
       cpu: "AMD Ryzen 9 5900X 12-Core Processor",
       ram: "32 GB",
@@ -18,8 +13,7 @@ export async function ensureAIInventory(db: PrismaClient) {
     for (let i = 1; i <= 8; i++) {
       const code = "AI-PC-" + String(i).padStart(2, "0");
       const existing = await tx.pC.findUnique({ where: { code } });
-      if (existing && existing.laboratoryId !== lab.id)
-        throw new Error("Kode PC sudah dipakai laboratorium lain.");
+      if (existing && existing.laboratoryId !== lab.id) continue;
       await tx.pC.upsert({
         where: { code },
         create: {

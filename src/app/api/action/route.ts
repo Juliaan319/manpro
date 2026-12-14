@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import {
   saveBookingSchedule,
   reserve,
+  reserveSlots,
   releaseBookingPenalty,
   review,
   cancel,
@@ -37,6 +38,9 @@ export async function POST(req: Request) {
         break;
       case "reserve":
         result = await reserve(u, d);
+        break;
+      case "reserveSlots":
+        result = await reserveSlots(u, d.slots);
         break;
       case "review":
         result = await review(
@@ -142,31 +146,57 @@ export async function POST(req: Request) {
           })
           .parse(d);
         result = await db.$transaction(async (tx) => {
-          if (d.id)
-            await tx.$queryRaw`SELECT id FROM "PC" WHERE id=${d.id} FOR UPDATE`;
-          if (d.id) {
+          const id = z.string().min(1).optional().parse(d.id);
+          let moveReason: string | undefined;
+          if (id) {
+            await tx.$queryRaw`SELECT id FROM "PC" WHERE id=${id} FOR UPDATE`;
             const existing = await tx.pC.findUniqueOrThrow({
-              where: { id: d.id },
+              where: { id },
+              include: { laboratory: true },
             });
-            if (
-              existing.laboratoryId !== p.laboratoryId &&
-              ((await tx.pCBorrowRequest.count({ where: { pcId: d.id } })) ||
-                (await tx.attendanceSession.count({ where: { pcId: d.id } })) ||
-                (await tx.remoteRequest.count({ where: { pcId: d.id } })))
-            ) {
-              throw new Error(
-                "PC yang memiliki riwayat tidak dapat dipindahkan ke laboratorium lain.",
-              );
+            if (existing.laboratoryId !== p.laboratoryId) {
+              const destination = await tx.laboratory.findUniqueOrThrow({
+                where: { id: p.laboratoryId },
+              });
+              const activeSchedule = {
+                pcId: id,
+                OR: [
+                  { status: "PENDING" as const },
+                  { status: "APPROVED" as const, endAt: { gt: new Date() } },
+                ],
+              };
+              const [booking, remote, session] = await Promise.all([
+                tx.pCBorrowRequest.findFirst({
+                  where: activeSchedule,
+                  select: { id: true },
+                }),
+                tx.remoteRequest.findFirst({
+                  where: activeSchedule,
+                  select: { id: true },
+                }),
+                tx.attendanceSession.findFirst({
+                  where: { pcId: id, status: "ACTIVE" },
+                  select: { id: true },
+                }),
+              ]);
+              if (booking || remote || session) {
+                throw new Error(
+                  "Selesaikan atau batalkan peminjaman, remote, atau presensi aktif sebelum memindahkan PC.",
+                );
+              }
+              moveReason = existing.laboratory.name + " → " + destination.name;
             }
           }
-          const pc = d.id
-            ? await tx.pC.update({
-                where: { id: z.string().parse(d.id) },
-                data: p,
-              })
+          const pc = id
+            ? await tx.pC.update({ where: { id }, data: p })
             : await tx.pC.create({ data: p });
           await tx.auditLog.create({
-            data: { actorId: u.id, action: "SAVE_PC", entityId: pc.id },
+            data: {
+              actorId: u.id,
+              action: "SAVE_PC",
+              entityId: pc.id,
+              reason: moveReason,
+            },
           });
           return pc;
         });

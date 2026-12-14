@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, Monitor, ScanLine, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, Menu, Monitor, ScanLine, ShieldCheck } from "lucide-react";
 export default function Home() {
   return (
     <main className="public-site">
@@ -21,11 +21,14 @@ export default function Home() {
           <a href="#panduan">Cara penggunaan</a>
         </nav>
         <details className="public-mobile-menu">
-          <summary>Menu</summary>
+          <summary aria-label="Menu navigasi">
+            <Menu size={23} aria-hidden="true" />
+          </summary>
           <div>
             <a href="#laboratorium">Laboratorium</a>
             <a href="#layanan">Layanan</a>
             <a href="#panduan">Cara penggunaan</a>
+            <Link href="/login">Masuk portal</Link>
           </div>
         </details>
         <Link className="public-login" href="/login">

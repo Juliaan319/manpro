@@ -28,6 +28,7 @@ export default async function Page({
   const { section } = await params;
   if (!allowed.includes(section)) notFound();
   const u = await actor();
+  if (section === "monitoring" && u.role === "LAB_ADMIN") redirect("/app/pc");
   if (
     u.role === "USER" &&
     [
