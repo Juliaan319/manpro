@@ -1107,6 +1107,15 @@ dialog form {
   gap: 18px;
   color: #6373a7;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .loading[aria-busy="true"] > img {
+    animation: loading-logo-sway 1.2s ease-in-out infinite;
+  }
+}
+@keyframes loading-logo-sway {
+  0%, 100% { transform: rotate(-7deg); }
+  50% { transform: rotate(7deg); }
+}
 .auth {
   min-height: 100vh;
   display: grid;
